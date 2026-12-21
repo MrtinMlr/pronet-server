@@ -332,7 +332,7 @@ fa:{appName:"ProNet",adminPanel:"پنل مدیریت",loginTitle:"ورود مد�
  noUsers:"کاربری پیدا نشد",noUsersSub:"جست‌وجو را تغییر دهید یا صبر کنید تا دستگاهی ثبت شود.",
  addNode:"افزودن نود",nodeName:"نام نود",region:"منطقه",address:"آدرس سرور (IP یا دامنه)",
  addressHint:"فقط برای ساخت دستور نصب استفاده می‌شود و به API فرستاده نمی‌شود.",
- heartbeat:"آخرین ضربان",online:"آنلاین",stale:"کم‌تحرک",offline:"آفلاین",nodeUsage:"مصرف دوره",
+ heartbeat:"آخرین ضربان",lastReport:"آخرین گزارش مصرف",pendingChanges:"تغییر در انتظار",configDrift:"نسخه کانفیگ عقب است",online:"آنلاین",stale:"کم‌تحرک",offline:"آفلاین",nodeUsage:"مصرف دوره",
  restart:"ری‌استارت",update:"به‌روزرسانی",noEndpoint:"این عملیات هنوز endpoint در API ندارد؛ فقط رابط آن آماده است.",
  provisionTitle:"راه‌اندازی نود",provisionSub:"نود ساخته شد. کلید را ذخیره کنید و دستور نصب را روی سرور اجرا کنید.",
  nodeKeyOnce:"کلید نود فقط همین یک بار نمایش داده می‌شود؛ جایی امن ذخیره‌اش کنید.",
@@ -399,7 +399,7 @@ en:{appName:"ProNet",adminPanel:"Admin panel",loginTitle:"Admin sign in",loginSu
  noUsers:"No users found",noUsersSub:"Change the search or wait for a device to register.",
  addNode:"Add node",nodeName:"Node name",region:"Region",address:"Server address (IP or domain)",
  addressHint:"Used only to build the install command; not sent to the API.",
- heartbeat:"Last heartbeat",online:"Online",stale:"Stale",offline:"Offline",nodeUsage:"Period usage",
+ heartbeat:"Last heartbeat",lastReport:"Last usage report",pendingChanges:"pending changes",configDrift:"config version behind",online:"Online",stale:"Stale",offline:"Offline",nodeUsage:"Period usage",
  restart:"Restart",update:"Update",noEndpoint:"This action has no API endpoint yet; only the UI is ready.",
  provisionTitle:"Provision node",provisionSub:"Node created. Save the key and run the install command on the server.",
  nodeKeyOnce:"The node key is shown only once; store it somewhere safe.",
@@ -527,10 +527,10 @@ function demoData(){const now=Math.floor(Date.now()/1000),day=86400;
   {id:"cfg_05",name:"Warsaw 1",protocol:"vmess",share_link:"vmess://sample@example.invalid:443#Warsaw-1",country:"PL",city:"Warsaw",enabled:false,sort_order:5,created_at:now-18*day},
   {id:"cfg_06",name:"Istanbul 1",protocol:"ss",share_link:"ss://sample@example.invalid:8388#Istanbul-1",country:"TR",city:"Istanbul",enabled:true,sort_order:6,created_at:now-9*day}];
  const nodes=[
-  {id:"node_fra1",name:"fra-1",region:"Frankfurt, DE",last_seen_at:now-45,created_at:now-40*day},
+  {id:"node_fra1",name:"fra-1",region:"Frankfurt, DE",last_seen_at:now-45,created_at:now-40*day,last_report_at:now-60,pending_changes:0,config_drift:false},
   {id:"node_ams1",name:"ams-1",region:"Amsterdam, NL",last_seen_at:now-90,created_at:now-35*day},
   {id:"node_hel1",name:"hel-1",region:"Helsinki, FI",last_seen_at:now-1400,created_at:now-20*day},
-  {id:"node_waw1",name:"waw-1",region:"Warsaw, PL",last_seen_at:now-3*day,created_at:now-18*day}];
+  {id:"node_waw1",name:"waw-1",region:"Warsaw, PL",last_seen_at:now-3*day,created_at:now-18*day,last_report_at:now-3*day,pending_changes:4,config_drift:true}];
  const nodeUsage={node_fra1:cap(412),node_ams1:cap(286),node_hel1:cap(97),node_waw1:cap(12)};
  const daily=[];const todayStart=now-(now%day);
  for(let d=59;d>=0;d--){const ds=todayStart-d*day;const base=.55+.45*Math.sin(d/6.3)+((d*37)%10)/22;
@@ -616,7 +616,7 @@ function nodeRow(n,compact){const h=nodeHealth(n);
  const badge=h==="on"?"green":h==="stale"?"amber":"red";
  return `<div class="list-row"><span class="health-dot ${h}"></span>
   <div style="flex:1;min-width:0"><b>${esc(n.name)}</b> <span class="tiny mono">${esc(n.id)}</span>
-   <div class="tiny">${esc(n.region||"—")} · ${t("heartbeat")}: ${fmtAgo(n.last_seen_at)}</div></div>
+   <div class="tiny">${esc(n.region||"—")} · ${t("heartbeat")}: ${fmtAgo(n.last_seen_at)}${n.last_report_at?` · ${t("lastReport")}: ${fmtAgo(n.last_report_at)}`:""}${n.pending_changes?` · ${fmtNum(n.pending_changes)} ${t("pendingChanges")}`:""}${n.config_drift?` · ${t("configDrift")}`:""}</div></div>
   ${compact?"":`<span class="small muted">${S.data.nodeUsage[n.id]!=null?fmtBytes(S.data.nodeUsage[n.id]):"—"}</span>`}
   <span class="badge ${badge}"><span class="dot"></span>${lbl}</span></div>`}
 /* ================= login ================= */

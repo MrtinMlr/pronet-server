@@ -1098,3 +1098,130 @@ async fn separate_rate_limit_buckets_per_surface() {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn node_ack_pending_and_config_drift_visible() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, _token) = register(&app).await;
+    let (node_id, key) = create_node(&app, &admin, "fra-1").await;
+    // A subscription change creates a pending change for the node.
+    let (status, _, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/revoke"),
+        Some(&admin),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, v, _) = call(&app, "GET", "/api/v1/admin/nodes", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let node = &v["nodes"][0];
+    assert!(node["pending_changes"].as_i64().unwrap() >= 1);
+    assert_eq!(node["config_drift"], false);
+    // Node fetches and acks; pending drops to zero.
+    let (status, feed) = node_call(
+        &app,
+        "GET",
+        &format!("/api/v1/nodes/{node_id}/changes?cursor=0"),
+        Some(&key),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let next = feed["next_cursor"].as_i64().unwrap();
+    let (status, _) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/changes/ack"),
+        Some(&key),
+        Some(json!({ "cursor": next })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Heartbeat reporting an old config version flags drift.
+    let (status, hb) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/heartbeat"),
+        Some(&key),
+        Some(json!({ "applied_config_version": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(hb["expected_config_version"].as_i64().unwrap() >= 0);
+    let (_, v, _) = call(&app, "GET", "/api/v1/admin/nodes", Some(&admin), None).await;
+    assert_eq!(v["nodes"][0]["pending_changes"], 0);
+    assert_eq!(v["nodes"][0]["config_drift"], true);
+}
+
+#[tokio::test]
+async fn node_key_rotation_kills_old_key() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (node_id, old_key) = create_node(&app, &admin, "fra-1").await;
+    let (status, v, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/nodes/{node_id}/rotate-key"),
+        Some(&admin),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let new_key = v["node_key"].as_str().unwrap().to_string();
+    assert_ne!(new_key, old_key);
+    let (status, _) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/heartbeat"),
+        Some(&old_key),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/heartbeat"),
+        Some(&new_key),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn reconciliation_ok_and_future_period_end_clamped_to_today() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, token) = register(&app).await;
+    let (node_id, key) = create_node(&app, &admin, "fra-1").await;
+    // Node clock two days in the future must not book traffic into a
+    // future day to dodge today's cap.
+    let mut report = counter_report("r-future", &user_id, 1, 1, 100, 900);
+    report["period_end"] = json!(now() + 2 * 86_400);
+    let (status, v) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/usage"),
+        Some(&key),
+        Some(report),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["applied"], true);
+    assert_eq!(used_today(&app, &token).await, 1000);
+    let (status, v, _) = call(
+        &app,
+        "GET",
+        "/api/v1/admin/usage/reconciliation",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["mismatches"].as_array().unwrap().len(), 0);
+}

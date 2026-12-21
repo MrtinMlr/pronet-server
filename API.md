@@ -96,15 +96,21 @@ Returns `{ "accepted": true, "duplicate": false, "applied": true,
 Unknown `user_id` → `404 user_not_found`; a `device_id` of another user →
 `400 device_mismatch`; negative values → `400 invalid_usage`.
 
+### `POST /nodes/{id}/changes/ack`
+Body `{ "cursor": <highest change id applied> }`. Records the node's
+acknowledgement (monotonic); the panel derives pending changes from it.
+
 ### `POST /nodes/{id}/heartbeat`
-Node auth. Updates node `last_seen_at`.
-Returns `{ "ok": true, "server_time": ... }`.
+Optional body `{ "applied_config_version": <int>, "ack_cursor": <int> }`;
+response includes `expected_config_version` so the node/panel can flag
+config drift. Node auth. Updates node `last_seen_at`.
+Returns `{ "ok": true, "server_time": ..., "expected_config_version": ... }`.
 
 ### `GET /nodes/{id}/changes?cursor=<id>&limit=<n>`
 ### `GET /nodes/{id}/revocations?cursor=<id>&limit=<n>` (alias)
 Node auth. Revocation/subscription change feed with a monotonic cursor.
-Start with `cursor=0`, apply changes in order, then store `next_cursor`
-and poll with it. `limit` defaults to 100 (max 500).
+Start with `cursor=0`, apply changes in order, ack via `POST /nodes/{id}/changes/ack`,
+then store `next_cursor` and poll with it. `limit` defaults to 100 (max 500).
 ```json
 {
   "changes": [
@@ -178,7 +184,13 @@ Returns `{ "admin_token", "expires_at" }` (12 h session).
   `403 device_revoked` for an already-revoked device.
 
 ### Nodes
-- `GET /admin/nodes` — nodes with region and last heartbeat (never keys).
+- `GET /admin/nodes` — nodes with region, last heartbeat, last usage
+  report, ack cursor, pending changes, applied/expected config version
+  and drift flag (never keys).
+- `POST /admin/nodes/{id}/rotate-key` — new node key shown once; old key
+  dies immediately.
+- `GET /admin/usage/reconciliation` — daily aggregation vs raw applied
+  counter reports; `{ ok, checked_rows, mismatches }`.
 - `POST /admin/nodes` — body `{ "name", "region"? }`.
   Returns `201 { "id", "node_key" }`; the key is shown exactly once.
 

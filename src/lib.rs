@@ -137,6 +137,7 @@ pub fn build_app(pool: SqlitePool, config: Config) -> Router {
         .route("/nodes/{id}/usage", post(node_usage))
         .route("/nodes/{id}/heartbeat", post(node_heartbeat))
         .route("/nodes/{id}/changes", get(node_changes))
+        .route("/nodes/{id}/changes/ack", post(node_changes_ack))
         .route("/nodes/{id}/revocations", get(node_changes))
         .route("/admin/login", post(admin_login))
         .route(
@@ -162,7 +163,9 @@ pub fn build_app(pool: SqlitePool, config: Config) -> Router {
             "/admin/devices/{id}/rotate-token",
             post(admin_rotate_device_token),
         )
+        .route("/admin/nodes/{id}/rotate-key", post(admin_rotate_node_key))
         .route("/admin/usage", get(admin_usage))
+        .route("/admin/usage/reconciliation", get(admin_reconciliation))
         .route("/admin/audit-log", get(admin_audit_log));
     Router::new()
         .nest("/api/v1", api)
@@ -985,11 +988,12 @@ async fn node_usage(
         || body.counter_sequence < 0
         || body.cumulative_uplink_bytes < 0
         || body.cumulative_downlink_bytes < 0
+        || body.period_end <= 0
     {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "invalid_usage",
-            "epoch, sequence and cumulative byte counts must be >= 0",
+            "epoch, sequence and cumulative byte counts must be >= 0 and period_end > 0",
         ));
     }
 
@@ -1148,7 +1152,11 @@ async fn node_usage(
         .map_err(db_err)?;
 
         // Daily aggregation (separate from raw reports), attributed to the
-        // UTC day the traffic period ended.
+        // UTC day the traffic period ended. A node clock running into the
+        // future is clamped to server time so traffic can never be booked
+        // into a future day (which would dodge today's cap); old period_end
+        // values are honoured for offline backfill.
+        let attributed_end = body.period_end.min(now());
         sqlx::query(
             "INSERT INTO daily_usage (user_id, day_start, upload_bytes, download_bytes, updated_at) \
              VALUES (?, ?, ?, ?, ?) \
@@ -1158,7 +1166,7 @@ async fn node_usage(
               updated_at = excluded.updated_at",
         )
         .bind(&body.user_id)
-        .bind(day_start(body.period_end))
+        .bind(day_start(attributed_end))
         .bind(delta_up)
         .bind(delta_down)
         .bind(now())
@@ -1185,6 +1193,12 @@ async fn node_usage(
         .map_err(db_err)?;
     }
 
+    sqlx::query("UPDATE nodes SET last_report_at = ? WHERE id = ?")
+        .bind(now())
+        .bind(&node_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(json!({
         "accepted": true,
@@ -1252,13 +1266,80 @@ async fn node_changes(
     })))
 }
 
+#[derive(Deserialize, Default)]
+struct HeartbeatBody {
+    /// Config-set version the node has applied (max configs.updated_at it
+    /// has seen); compared against the backend's expected version so the
+    /// panel can flag drift.
+    applied_config_version: Option<i64>,
+    /// Highest change-feed id the node has applied.
+    ack_cursor: Option<i64>,
+}
+
 async fn node_heartbeat(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(node_id): Path<String>,
+    body: Option<Json<HeartbeatBody>>,
 ) -> ApiResult<Json<Value>> {
     auth_node(&state, &headers, &node_id).await?;
-    Ok(Json(json!({ "ok": true, "server_time": now() })))
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    if let Some(v) = body.applied_config_version {
+        sqlx::query("UPDATE nodes SET applied_config_version = ? WHERE id = ?")
+            .bind(v)
+            .bind(&node_id)
+            .execute(&state.pool)
+            .await
+            .map_err(db_err)?;
+    }
+    if let Some(cursor) = body.ack_cursor {
+        record_ack(&state, &node_id, cursor).await?;
+    }
+    let expected: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(updated_at), 0) FROM configs")
+        .fetch_one(&state.pool)
+        .await
+        .map_err(db_err)?;
+    Ok(Json(json!({
+        "ok": true,
+        "server_time": now(),
+        "expected_config_version": expected,
+    })))
+}
+
+/// Record that a node applied changes up to `cursor`. Monotonic: a stale
+/// ack never moves the recorded cursor backwards.
+async fn record_ack(state: &AppState, node_id: &str, cursor: i64) -> ApiResult<()> {
+    sqlx::query(
+        "UPDATE nodes SET last_ack_cursor = MAX(last_ack_cursor, ?), last_ack_at = ? WHERE id = ?",
+    )
+    .bind(cursor.max(0))
+    .bind(now())
+    .bind(node_id)
+    .execute(&state.pool)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct AckBody {
+    cursor: i64,
+}
+
+/// Outbox acknowledgement: fetching changes is not applying them. The node
+/// posts this after applying, so the panel can show pending changes per
+/// node and an offline node that never acked is visible, not assumed done.
+async fn node_changes_ack(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(node_id): Path<String>,
+    Json(body): Json<AckBody>,
+) -> ApiResult<Json<Value>> {
+    auth_node(&state, &headers, &node_id).await?;
+    record_ack(&state, &node_id, body.cursor).await?;
+    Ok(Json(
+        json!({ "ok": true, "acked_cursor": body.cursor.max(0) }),
+    ))
 }
 
 // ---------- admin endpoints (panel-ready) ----------
@@ -1879,7 +1960,11 @@ async fn admin_list_nodes(
 ) -> ApiResult<Json<Value>> {
     auth_admin(&state, &headers).await?;
     let rows = sqlx::query(
-        "SELECT id, name, region, last_seen_at, created_at FROM nodes ORDER BY created_at",
+        "SELECT id, name, region, last_seen_at, created_at, last_report_at, \
+         last_ack_cursor, last_ack_at, applied_config_version, key_rotated_at, \
+         (SELECT COALESCE(MAX(id), 0) FROM changes) AS latest_change_id, \
+         (SELECT COALESCE(MAX(updated_at), 0) FROM configs) AS expected_config_version \
+         FROM nodes ORDER BY created_at",
     )
     .fetch_all(&state.pool)
     .await
@@ -1893,10 +1978,117 @@ async fn admin_list_nodes(
                 "region": r.get::<Option<String>, _>("region"),
                 "last_seen_at": r.get::<Option<i64>, _>("last_seen_at"),
                 "created_at": r.get::<i64, _>("created_at"),
+                "last_report_at": r.get::<Option<i64>, _>("last_report_at"),
+                "last_ack_cursor": r.get::<i64, _>("last_ack_cursor"),
+                "last_ack_at": r.get::<Option<i64>, _>("last_ack_at"),
+                "pending_changes": (r.get::<i64, _>("latest_change_id")
+                    - r.get::<i64, _>("last_ack_cursor")).max(0),
+                "applied_config_version": r.get::<Option<i64>, _>("applied_config_version"),
+                "expected_config_version": r.get::<i64, _>("expected_config_version"),
+                "config_drift": match r.get::<Option<i64>, _>("applied_config_version") {
+                    Some(v) => v != r.get::<i64, _>("expected_config_version"),
+                    None => false,
+                },
+                "key_rotated_at": r.get::<Option<i64>, _>("key_rotated_at"),
             })
         })
         .collect();
     Ok(Json(json!({ "nodes": nodes })))
+}
+
+/// Rotate a node's key: the old key dies immediately, the new one is
+/// shown exactly once, and the rotation lands in the audit log.
+async fn admin_rotate_node_key(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(node_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let admin = auth_admin(&state, &headers).await?;
+    let key = format!("pnk_{}", random_hex(32));
+    let mut tx = state.pool.begin().await.map_err(db_err)?;
+    let done = sqlx::query("UPDATE nodes SET key_hash = ?, key_rotated_at = ? WHERE id = ?")
+        .bind(hash_token(&key))
+        .bind(now())
+        .bind(&node_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    if done.rows_affected() == 0 {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "node_not_found",
+            "node not found",
+        ));
+    }
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "node_key_rotated",
+        "node",
+        Some(&node_id),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(json!({ "id": node_id, "node_key": key })))
+}
+
+/// Reconciliation: recompute daily totals from the raw applied counter
+/// reports and compare with the daily_usage aggregation. Any drift (bug,
+/// manual DB edit, partial restore) shows up as a mismatch row instead of
+/// silently wrong cap accounting.
+async fn admin_reconciliation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    auth_admin(&state, &headers).await?;
+    let rows = sqlx::query(
+        "WITH raw AS ( \
+           SELECT user_id, \
+                  CAST(MIN(period_end, received_at) / 86400 AS INTEGER) * 86400 AS day_start, \
+                  SUM(delta_uplink_bytes) AS up, SUM(delta_downlink_bytes) AS down \
+           FROM raw_counter_reports WHERE applied = 1 \
+           GROUP BY user_id, day_start), \
+         keys AS ( \
+           SELECT user_id, day_start FROM raw \
+           UNION SELECT user_id, day_start FROM daily_usage) \
+         SELECT k.user_id AS user_id, k.day_start AS day_start, \
+                COALESCE(r.up, 0) AS raw_up, COALESCE(r.down, 0) AS raw_down, \
+                COALESCE(d.upload_bytes, 0) AS agg_up, \
+                COALESCE(d.download_bytes, 0) AS agg_down \
+         FROM keys k \
+         LEFT JOIN raw r ON r.user_id = k.user_id AND r.day_start = k.day_start \
+         LEFT JOIN daily_usage d ON d.user_id = k.user_id AND d.day_start = k.day_start \
+         ORDER BY k.day_start, k.user_id",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let mut mismatches = Vec::new();
+    for r in &rows {
+        let (raw_up, raw_down, agg_up, agg_down): (i64, i64, i64, i64) = (
+            r.get("raw_up"),
+            r.get("raw_down"),
+            r.get("agg_up"),
+            r.get("agg_down"),
+        );
+        if raw_up != agg_up || raw_down != agg_down {
+            mismatches.push(json!({
+                "user_id": r.get::<String, _>("user_id"),
+                "day_start": r.get::<i64, _>("day_start"),
+                "raw_upload_bytes": raw_up,
+                "raw_download_bytes": raw_down,
+                "aggregated_upload_bytes": agg_up,
+                "aggregated_download_bytes": agg_down,
+            }));
+        }
+    }
+    Ok(Json(json!({
+        "ok": mismatches.is_empty(),
+        "checked_rows": rows.len(),
+        "mismatches": mismatches,
+    })))
 }
 
 #[derive(Deserialize)]
