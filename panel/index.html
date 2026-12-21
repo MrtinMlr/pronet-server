@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>ProNet Admin</title>
+<style>
+:root{
+  --label:#14161c; --label2:rgba(20,22,28,.62); --label3:rgba(20,22,28,.42);
+  --accent:#0a63d8; --accent-ink:#fff; --green:#2f9e44; --amber:#e8890c; --red:#e03131;
+  --glass:rgba(255,255,255,.46); --glass-strong:rgba(255,255,255,.68);
+  --glass-edge:rgba(255,255,255,.85); --glass-edge-lo:rgba(20,30,60,.08);
+  --card-shadow:0 10px 34px rgba(70,90,140,.13),0 2px 8px rgba(70,90,140,.07);
+  --hairline:rgba(20,22,28,.09); --section:#4a5a78; --seg-bg:rgba(120,140,180,.16);
+  --selected-pill:rgba(255,255,255,.92); --toggle-off:rgba(120,130,150,.32); --toggle-on:#3291ff;
+  --field-bg:rgba(120,140,180,.14); --sheet-bg:rgba(252,253,255,.86);
+  --tabbar-bg:rgba(255,255,255,.5);
+  --tabbar-shadow:0 18px 44px rgba(70,90,140,.22),inset 0 1px 0 rgba(255,255,255,.9),0 0 0 .5px rgba(20,30,60,.07);
+  --chip-down-bg:rgba(170,196,238,.55); --chip-down-ink:#2c4a7c;
+  --chip-up-bg:rgba(188,228,200,.6); --chip-up-ink:#1e6b3a;
+  --usage-track:rgba(120,140,180,.2); --row-hover:rgba(255,255,255,.4);
+  --spring:cubic-bezier(.32,1.35,.45,1); --ease:cubic-bezier(.32,.72,.24,1);
+  --bg:#f4f7fd;
+}
+html[data-theme="dark"]{
+  --label:#f2f5fb; --label2:rgba(232,238,250,.66); --label3:rgba(232,238,250,.44);
+  --accent:#4da3ff; --green:#4cc96f; --amber:#f5a83d; --red:#ff6b6b;
+  --glass:rgba(28,36,56,.46); --glass-strong:rgba(32,42,66,.66);
+  --glass-edge:rgba(255,255,255,.16); --glass-edge-lo:rgba(255,255,255,.09);
+  --card-shadow:0 12px 34px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.35);
+  --hairline:rgba(255,255,255,.1); --section:#9db1d4; --seg-bg:rgba(140,160,200,.16);
+  --selected-pill:rgba(90,110,150,.55); --toggle-off:rgba(150,165,195,.3);
+  --field-bg:rgba(140,160,200,.16); --sheet-bg:rgba(26,34,54,.88);
+  --tabbar-bg:rgba(28,36,56,.55);
+  --tabbar-shadow:0 18px 44px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.28),0 0 0 .5px rgba(255,255,255,.09);
+  --chip-down-bg:rgba(80,130,220,.34); --chip-down-ink:#bcd6ff;
+  --chip-up-bg:rgba(60,170,105,.3); --chip-up-ink:#a9e8c0;
+  --usage-track:rgba(150,170,210,.22); --row-hover:rgba(255,255,255,.06);
+  --bg:#0a0f1e;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  font-family:"Vazirmatn","Noto Sans Arabic",-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Tahoma,Roboto,Arial,sans-serif;
+  background:var(--bg); color:var(--label); min-height:100dvh; font-size:15px; line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+html[lang="en"] body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.bg-blobs{position:fixed;inset:0;overflow:hidden;z-index:-1;pointer-events:none}
+.bg-blobs i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55}
+.bg-blobs i:nth-child(1){width:560px;height:560px;background:#b9d4fb;top:-180px;inset-inline-start:-120px}
+.bg-blobs i:nth-child(2){width:480px;height:480px;background:#c9ecdd;bottom:-200px;inset-inline-end:-100px}
+.bg-blobs i:nth-child(3){width:380px;height:380px;background:#d9d2fb;top:38%;inset-inline-start:44%}
+html[data-theme="dark"] .bg-blobs i{opacity:.28}
+html[data-theme="dark"] .bg-blobs i:nth-child(1){background:#1d3a6e}
+html[data-theme="dark"] .bg-blobs i:nth-child(2){background:#123f33}
+html[data-theme="dark"] .bg-blobs i:nth-child(3){background:#2c2560}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,select,textarea{font:inherit;color:var(--label)}
+a{color:var(--accent);text-decoration:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+svg.ic{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+svg.ic.sm{width:16px;height:16px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.86em;direction:ltr;unicode-bidi:embed}
+.muted{color:var(--label2)} .small{font-size:13px} .tiny{font-size:12px;color:var(--label2)}
+.glass{background:var(--glass);backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);
+  border:1px solid var(--glass-edge-lo);box-shadow:var(--card-shadow),inset 0 1px 0 var(--glass-edge);border-radius:24px}
+.btn{display:inline-flex;align-items:center;gap:7px;justify-content:center;padding:9px 18px;border-radius:999px;
+  font-weight:600;font-size:14px;transition:transform .18s var(--spring),opacity .15s,background .15s;white-space:nowrap}
+.btn:active{transform:scale(.96)}
+.btn.primary{background:linear-gradient(180deg,#2f7fe0,#0a63d8);color:#fff;box-shadow:0 6px 18px rgba(10,99,216,.35),inset 0 1px 0 rgba(255,255,255,.35)}
+html[data-theme="dark"] .btn.primary{background:linear-gradient(180deg,#5aa2f0,#2f7fe0)}
+.btn.glassbtn{background:var(--glass-strong);backdrop-filter:blur(14px) saturate(180%);border:1px solid var(--glass-edge-lo);
+  box-shadow:inset 0 1px 0 var(--glass-edge),0 4px 14px rgba(70,90,140,.12)}
+.btn.danger{background:rgba(224,49,49,.12);color:var(--red)}
+.btn.ghost{color:var(--accent);padding-inline:10px}
+.btn.sm{padding:6px 13px;font-size:13px}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.iconbtn{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--glass-strong);border:1px solid var(--glass-edge-lo);box-shadow:inset 0 1px 0 var(--glass-edge);
+  backdrop-filter:blur(14px) saturate(180%);transition:transform .18s var(--spring)}
+.iconbtn:active{transform:scale(.92)}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:13px;font-weight:600;color:var(--section);margin-bottom:6px}
+.input,select.input,textarea.input{width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--hairline);
+  background:var(--field-bg);outline:none;transition:border-color .15s,box-shadow .15s}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(10,99,216,.18)}
+textarea.input{resize:vertical;min-height:64px}
+.seg{display:inline-flex;background:var(--seg-bg);border-radius:999px;padding:3px;gap:2px}
+.seg button{padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600;color:var(--label2);transition:all .2s var(--ease)}
+.seg button.on{background:var(--selected-pill);color:var(--label);box-shadow:0 3px 10px rgba(70,90,140,.2),inset 0 1px 0 var(--glass-edge)}
+.switch{position:relative;width:51px;height:31px;border-radius:999px;background:var(--toggle-off);transition:background .25s;flex:none}
+.switch::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:27px;height:27px;border-radius:50%;
+  background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.25);transition:transform .28s var(--spring)}
+.switch.on{background:var(--toggle-on)}
+.switch.on::after{transform:translateX(-20px)}
+html[dir="ltr"] .switch.on::after{transform:translateX(20px)}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.badge .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.badge.green{background:rgba(47,158,68,.14);color:var(--green)}
+.badge.red{background:rgba(224,49,49,.13);color:var(--red)}
+.badge.amber{background:rgba(232,137,12,.15);color:var(--amber)}
+.badge.grey{background:var(--seg-bg);color:var(--label2)}
+.badge.blue{background:rgba(10,99,216,.13);color:var(--accent)}
+.progress{height:7px;border-radius:99px;background:var(--usage-track);overflow:hidden;min-width:90px}
+.progress i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#2f9df0,#0a63d8);transition:width .5s var(--ease)}
+.progress.warn i{background:linear-gradient(90deg,#f5a83d,#e8890c)}
+.progress.over i{background:linear-gradient(90deg,#ff6b6b,#e03131)}
+/* ---------- login ---------- */
+.login-wrap{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:22px}
+.login-card{width:100%;max-width:420px;padding:34px 30px 28px;border-radius:30px}
+.logo-mark{width:64px;height:64px;border-radius:20px;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(145deg,#5aa2f0,#0a63d8);color:#fff;box-shadow:0 14px 32px rgba(10,99,216,.4),inset 0 1.5px 0 rgba(255,255,255,.5)}
+.logo-mark svg{width:32px;height:32px}
+.login-card h1{text-align:center;font-size:24px;font-weight:800;letter-spacing:-.01em}
+.login-card .sub{text-align:center;color:var(--label2);font-size:14px;margin:4px 0 24px}
+.login-tools{display:flex;justify-content:center;gap:8px;margin-bottom:20px}
+.alert{border-radius:14px;padding:11px 14px;font-size:13.5px;margin-bottom:14px;display:flex;gap:8px;align-items:flex-start}
+.alert.red{background:rgba(224,49,49,.12);color:var(--red)}
+.alert.amber{background:rgba(232,137,12,.14);color:var(--amber)}
+.divider{display:flex;align-items:center;gap:12px;color:var(--label3);font-size:12px;margin:18px 0}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--hairline)}
+/* ---------- app shell ---------- */
+.shell{display:flex;min-height:100dvh}
+.sidebar{position:sticky;top:0;height:100dvh;width:252px;flex:none;padding:20px 14px;display:flex;flex-direction:column;gap:4px}
+.side-brand{display:flex;align-items:center;gap:11px;padding:6px 10px 18px}
+.side-brand .logo-mark{width:42px;height:42px;border-radius:13px;margin:0}
+.side-brand .logo-mark svg{width:22px;height:22px}
+.side-brand b{font-size:17px;display:block;line-height:1.2}
+.side-brand span{font-size:12px;color:var(--label2)}
+.nav-item{display:flex;align-items:center;gap:11px;padding:11px 14px;border-radius:16px;font-weight:600;font-size:14.5px;
+  color:var(--label2);text-align:start;width:100%;transition:all .2s var(--ease)}
+.nav-item:hover{background:var(--row-hover);color:var(--label)}
+.nav-item.on{background:var(--glass-strong);color:var(--accent);box-shadow:inset 0 1px 0 var(--glass-edge),0 6px 18px rgba(70,90,140,.16);
+  border:1px solid var(--glass-edge-lo)}
+.side-foot{margin-top:auto;padding:12px 10px 2px;border-top:1px solid var(--hairline)}
+.main{flex:1;min-width:0;padding:22px 26px 40px;max-width:1240px;margin:0 auto;width:100%}
+.topbar{display:flex;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap}
+.topbar h2{font-size:25px;font-weight:800;letter-spacing:-.01em;margin-inline-end:auto}
+.demo-banner{display:flex;align-items:center;gap:9px;padding:10px 16px;border-radius:16px;margin-bottom:16px;
+  background:rgba(232,137,12,.14);color:var(--amber);font-weight:700;font-size:13.5px;border:1px solid rgba(232,137,12,.3)}
+.grid{display:grid;gap:16px}
+.grid.stats{grid-template-columns:repeat(4,1fr)}
+.grid.two{grid-template-columns:1.6fr 1fr}
+.grid.half{grid-template-columns:1fr 1fr}
+.card{padding:20px 22px}
+.card h3{font-size:16px;font-weight:750;margin-bottom:4px}
+.card .card-sub{font-size:13px;color:var(--label2);margin-bottom:14px}
+.card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.card-head h3{margin:0;margin-inline-end:auto}
+.stat-card{padding:18px 20px;border-radius:24px}
+.stat-card .ic-wrap{width:40px;height:40px;border-radius:13px;display:flex;align-items:center;justify-content:center;margin-bottom:12px}
+.stat-card .num{font-size:27px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.stat-card .lbl{font-size:13px;color:var(--label2);font-weight:600}
+.stat-card .hint{font-size:12px;color:var(--label3);margin-top:3px}
+.tint-blue{background:rgba(10,99,216,.14);color:var(--accent)}
+.tint-green{background:rgba(47,158,68,.15);color:var(--green)}
+.tint-amber{background:rgba(232,137,12,.16);color:var(--amber)}
+.tint-violet{background:rgba(94,92,230,.15);color:#5e5ce6}
+html[data-theme="dark"] .tint-violet{color:#a5a3ff}
+.table-wrap{overflow-x:auto;margin:0 -6px;padding:0 6px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:start;font-size:12px;font-weight:700;color:var(--section);padding:8px 10px;border-bottom:1px solid var(--hairline);white-space:nowrap}
+td{padding:11px 10px;border-bottom:1px solid var(--hairline);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tbody tr{transition:background .15s}
+tbody tr:hover{background:var(--row-hover)}
+.row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.chip{display:inline-flex;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700}
+.chip.down{background:var(--chip-down-bg);color:var(--chip-down-ink)}
+.chip.up{background:var(--chip-up-bg);color:var(--chip-up-ink)}
+.list-row{display:flex;align-items:center;gap:12px;padding:11px 4px;border-bottom:1px solid var(--hairline)}
+.list-row:last-child{border-bottom:0}
+.health-dot{width:10px;height:10px;border-radius:50%;flex:none}
+.health-dot.on{background:var(--green);box-shadow:0 0 0 4px rgba(47,158,68,.18)}
+.health-dot.stale{background:var(--amber);box-shadow:0 0 0 4px rgba(232,137,12,.18)}
+.health-dot.off{background:var(--red);box-shadow:0 0 0 4px rgba(224,49,49,.16)}
+.empty{text-align:center;padding:38px 18px;color:var(--label2)}
+.empty svg{width:40px;height:40px;margin-bottom:10px;opacity:.45}
+.empty b{display:block;color:var(--label);font-size:15px;margin-bottom:3px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.search-box{position:relative;flex:1;min-width:200px;max-width:380px}
+.search-box svg{position:absolute;top:50%;transform:translateY(-50%);inset-inline-start:13px;color:var(--label3)}
+.search-box .input{padding-inline-start:40px;border-radius:999px}
+.toolbar select.input{width:auto;border-radius:999px;padding-block:9px}
+.skel{border-radius:16px;background:linear-gradient(100deg,var(--seg-bg) 40%,var(--glass-strong) 50%,var(--seg-bg) 60%);
+  background-size:200% 100%;animation:shimmer 1.3s infinite}
+@keyframes shimmer{to{background-position:-200% 0}}
+.chart-box{width:100%;overflow:hidden}
+.chart-box svg{width:100%;height:auto;display:block}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--label2);font-weight:600}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block;margin-inline-end:5px}
+/* devices expand */
+.devices-box{background:var(--field-bg);border-radius:16px;padding:6px 14px;margin:4px 0 8px}
+.device-row{display:flex;align-items:center;gap:11px;padding:10px 2px;border-bottom:1px solid var(--hairline);flex-wrap:wrap}
+.device-row:last-child{border-bottom:0}
+.chev{transition:transform .25s var(--ease)}
+.chev.open{transform:rotate(180deg)}
+/* modal / sheet */
+.overlay{position:fixed;inset:0;background:rgba(10,16,34,.38);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  display:flex;align-items:center;justify-content:center;padding:18px;z-index:60;animation:fadeIn .2s var(--ease)}
+@keyframes fadeIn{from{opacity:0}}
+.sheet{width:100%;max-width:520px;max-height:92dvh;overflow-y:auto;background:var(--sheet-bg);
+  backdrop-filter:blur(30px) saturate(190%);-webkit-backdrop-filter:blur(30px) saturate(190%);
+  border:1px solid var(--glass-edge-lo);box-shadow:0 30px 70px rgba(10,20,50,.35),inset 0 1px 0 var(--glass-edge);
+  border-radius:28px;padding:26px 26px 22px;animation:sheetIn .34s var(--spring)}
+@keyframes sheetIn{from{opacity:0;transform:translateY(26px) scale(.97)}}
+.sheet h3{font-size:19px;font-weight:800;margin-bottom:4px}
+.sheet .sheet-sub{color:var(--label2);font-size:13.5px;margin-bottom:18px}
+.sheet-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.form-grid .full{grid-column:1/-1}
+.code-block{background:rgba(10,18,38,.92);color:#dbe9ff;border-radius:16px;padding:14px 16px;font-size:12.5px;
+  font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;line-height:1.65}
+.key-once{border:1.5px dashed var(--amber);border-radius:16px;padding:14px 16px;background:rgba(232,137,12,.09)}
+.steps{list-style:none;margin:14px 0}
+.steps li{display:flex;gap:11px;padding:9px 2px;align-items:flex-start;font-size:14px}
+.step-check{width:24px;height:24px;border-radius:50%;border:2px solid var(--label3);flex:none;display:flex;align-items:center;justify-content:center;
+  color:#fff;transition:all .2s var(--spring);margin-top:1px}
+.step-check.done{background:var(--green);border-color:var(--green)}
+.step-check svg{width:13px;height:13px;stroke-width:3}
+.steps li.done .step-txt{color:var(--label2);text-decoration:line-through}
+/* toasts */
+.toasts{position:fixed;bottom:22px;inset-inline:0;display:flex;flex-direction:column;align-items:center;gap:9px;z-index:90;pointer-events:none;padding:0 16px}
+.toast{display:flex;align-items:center;gap:9px;padding:12px 19px;border-radius:999px;font-weight:650;font-size:14px;
+  background:var(--sheet-bg);backdrop-filter:blur(24px) saturate(190%);border:1px solid var(--glass-edge-lo);
+  box-shadow:0 16px 40px rgba(10,20,50,.28),inset 0 1px 0 var(--glass-edge);animation:toastIn .38s var(--spring);max-width:100%}
+@keyframes toastIn{from{opacity:0;transform:translateY(18px) scale(.94)}}
+.toast.out{opacity:0;transform:translateY(10px);transition:all .3s var(--ease)}
+.toast .tic{color:var(--green)} .toast.err .tic{color:var(--red)} .toast.warn .tic{color:var(--amber)}
+/* mobile bottom nav */
+.bottom-nav{display:none}
+@media(max-width:1020px){.grid.stats{grid-template-columns:repeat(2,1fr)}.grid.two,.grid.half{grid-template-columns:1fr}}
+@media(max-width:820px){
+  .sidebar{display:none}
+  .hide-mobile{display:none}
+  .main{padding:16px 14px 110px}
+  .topbar h2{font-size:21px}
+  .bottom-nav{display:flex;position:fixed;bottom:calc(12px + env(safe-area-inset-bottom));inset-inline:10px;z-index:50;
+    background:var(--tabbar-bg);backdrop-filter:blur(26px) saturate(190%);-webkit-backdrop-filter:blur(26px) saturate(190%);
+    border-radius:26px;box-shadow:var(--tabbar-shadow);padding:7px 5px;overflow-x:auto;scrollbar-width:none}
+  .bottom-nav::-webkit-scrollbar{display:none}
+  .bottom-nav button{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 9px;border-radius:18px;
+    font-size:10.5px;font-weight:700;color:var(--label2);min-width:58px}
+  .bottom-nav button.on{color:var(--accent);background:var(--glass-strong);box-shadow:inset 0 1px 0 var(--glass-edge)}
+  .bottom-nav svg{width:21px;height:21px}
+  .form-grid{grid-template-columns:1fr}
+  .sheet{border-radius:26px;padding:22px 18px}
+  .overlay{align-items:flex-end;padding:10px}
+  .toasts{bottom:96px}
+}
+@media(max-width:460px){.grid.stats{grid-template-columns:1fr 1fr;gap:11px}.stat-card .num{font-size:21px}.card{padding:16px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="bg-blobs" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="app"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="modal-root"></div>
+<script>
+"use strict";
+/* ================= icons ================= */
+const P={
+ grid:'<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+ users:'<circle cx="9" cy="8" r="3.4"/><path d="M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><path d="M16 5.2a3.4 3.4 0 0 1 0 5.9M17.6 15.3c1.9.6 3.1 2.1 3.5 4.7"/>',
+ sliders:'<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="18" cy="17" r="2.2"/>',
+ server:'<rect x="3.5" y="4" width="17" height="7" rx="2.4"/><rect x="3.5" y="13" width="17" height="7" rx="2.4"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+ chart:'<path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/>',
+ list:'<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+ gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+ refresh:'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3.5V8h-4.5"/>',
+ logout:'<path d="M14 4h-6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6M10 12h10M17 8.5 20.5 12 17 15.5"/>',
+ search:'<circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.8-3.8"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ x:'<path d="M6 6l12 12M18 6 6 18"/>',
+ check:'<path d="m4.5 12.5 5 5 10-11"/>',
+ copy:'<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" transform="translate(2 2)"/>',
+ chev:'<path d="m6 9.5 6 6 6-6"/>',
+ alert:'<path d="M12 4 2.8 20h18.4L12 4ZM12 10v4.5M12 17.4h.01"/>',
+ globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 3.9 5.6 3.9 9S14.6 18.5 12 21c-2.6-2.5-3.9-5.6-3.9-9S9.4 5.5 12 3Z"/>',
+ shield:'<path d="M12 3 5 5.6v5.6c0 4.6 3 7.7 7 9.3 4-1.6 7-4.7 7-9.3V5.6L12 3Z"/><path d="m9 11.6 2.2 2.2 3.8-4"/>',
+ activity:'<path d="M3 12h4l2.5-6 4 12L16 12h5"/>',
+ phone:'<rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M11 18.2h2"/>',
+ rotate:'<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6M21 3.5V9h-5.5"/>',
+ ban:'<circle cx="12" cy="12" r="9"/><path d="M5.8 5.8l12.4 12.4"/>',
+ play:'<path d="M7 4.8v14.4L19 12 7 4.8Z"/>',
+ edit:'<path d="M16.8 4.2a2.4 2.4 0 0 1 3.4 3.4L8.5 19.3 4 20.5l1.2-4.5L16.8 4.2Z"/>',
+ trash:'<path d="M4 7h16M9.5 7V4.5A1.5 1.5 0 0 1 11 3h2a1.5 1.5 0 0 1 1.5 1.5V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',
+ download:'<path d="M12 4v11M7 11l5 5 5-5M4.5 20h15"/>',
+ zap:'<path d="M13 2.5 4.5 13.5H11L9.8 21.5 18.5 10H12L13 2.5Z"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+ key:'<circle cx="8" cy="15.5" r="4.5"/><path d="m11.2 12.3 8.3-8.3M16.5 7.5l3 3M13.8 10.2l2.4 2.4"/>',
+ terminal:'<rect x="3" y="4.5" width="18" height="15" rx="2.6"/><path d="m7 9.5 3.5 3L7 15.5M12.5 16h5"/>',
+ wifi:'<path d="M2.5 9.5a15 15 0 0 1 19 0M5.5 13a10.5 10.5 0 0 1 13 0M8.6 16.4a6 6 0 0 1 6.8 0M12 20h.01"/>'
+};
+const icon=(n,cls)=>`<svg class="ic ${cls||''}" viewBox="0 0 24 24" aria-hidden="true">${P[n]||''}</svg>`;
+
+/* ================= i18n ================= */
+const STR={
+fa:{appName:"ProNet",adminPanel:"پنل مدیریت",loginTitle:"ورود مدیر",loginSub:"برای مدیریت کاربران، کانفیگ‌ها و نودها وارد شوید",
+ username:"نام کاربری",password:"رمز عبور",apiBase:"آدرس API",apiBaseHint:"پیش‌فرض: همان دامنه (/api/v1)",
+ signIn:"ورود",signingIn:"در حال ورود…",or:"یا",demoEnter:"ورود با حالت نمایشی (Demo)",
+ demoNote:"حالت نمایشی با داده نمونه کار می‌کند و به سرور وصل نمی‌شود.",
+ demoBanner:"داده نمونه / Sample data — حالت نمایشی فعال است؛ هیچ تغییری روی سرور ذخیره نمی‌شود.",
+ badCreds:"نام کاربری یا رمز عبور اشتباه است.",unreachable:"سرور در دسترس نیست. آدرس API را بررسی کنید یا با حالت نمایشی وارد شوید.",
+ dashboard:"داشبورد",users:"کاربران و دستگاه‌ها",configs:"کانفیگ‌ها",nodes:"نودها / VPS",usage:"مصرف",audit:"گزارش رویدادها",settings:"تنظیمات",
+ logout:"خروج",refresh:"بازنشانی داده‌ها",refreshed:"داده‌ها تازه شد",loadFail:"بارگذاری داده‌ها ناموفق بود",
+ totalUsers:"کاربران",activeUsers:"فعال",devices:"دستگاه‌ها",nodesOnline:"نودهای آنلاین",usageToday:"مصرف امروز",
+ ofTotal:"از مجموع",lastDays:"روز اخیر",usageChart:"مصرف روزانه",download:"دانلود",upload:"آپلود",
+ nodeHealth:"سلامت نودها",recentAudit:"رویدادهای اخیر",capAlerts:"هشدار سقف مصرف",noAlerts:"هشداری نیست؛ هیچ کاربری نزدیک سقف نیست.",
+ viewAll:"مشاهده همه",never:"هرگز",ago:"پیش",justNow:"همین حالا",min:"دقیقه",hour:"ساعت",day:"روز",
+ searchUsers:"جست‌وجوی شناسه کاربر…",user:"کاربر",state:"وضعیت",capUsage:"سقف / مصرف امروز",expiry:"پایان دسترسی",
+ deviceCount:"دستگاه",actions:"عملیات",active:"فعال",expired:"منقضی",revoked:"لغوشده",unlimited:"نامحدود",
+ noExpiry:"بدون پایان",renew:"تمدید",revoke:"لغو دسترسی",activate:"فعال‌سازی",setCap:"تنظیم سقف",
+ renewTitle:"تمدید دسترسی",renewSub:"تعداد روز و سقف روزانه جدید (اختیاری) را وارد کنید.",
+ days:"تعداد روز",capGB:"سقف روزانه (گیگابایت)",capOptional:"خالی = بدون تغییر سقف",
+ cancel:"انصراف",save:"ذخیره",confirm:"تأیید",delete:"حذف",edit:"ویرایش",add:"افزودن",close:"بستن",copy:"کپی",copied:"کپی شد",
+ revokeUserQ:"دسترسی این کاربر لغو شود؟",revokeUserSub:"کانفیگ جدید داده نمی‌شود و نودها در پول بعدی (۳۰ تا ۶۰ ثانیه) قطع می‌کنند.",
+ activateUserQ:"دسترسی این کاربر دوباره فعال شود؟",done:"انجام شد",demoAction:"در حالت نمایشی اعمال شد (داده نمونه)",
+ devicesOf:"دستگاه‌ها",noDevices:"دستگاهی ثبت نشده است.",revokeDevice:"لغو دستگاه",rotateToken:"چرخش توکن",
+ revokedAt:"لغوشده در",lastSeen:"آخرین مشاهده",platform:"پلتفرم",created:"ایجاد",
+ tokenOnce:"توکن جدید فقط همین یک بار نمایش داده می‌شود؛ همین حالا ذخیره‌اش کنید. توکن قبلی از کار افتاد.",
+ deviceRevoked:"دستگاه لغو شد",tokenRotated:"توکن چرخانده شد",
+ searchConfigs:"جست‌وجوی کانفیگ…",allCountries:"همه کشورها",allProtocols:"همه پروتکل‌ها",addConfig:"افزودن کانفیگ",
+ configName:"نام",protocol:"پروتکل",shareLink:"لینک اشتراک (share link)",country:"کشور",city:"شهر",
+ enabled:"فعال",disabled:"غیرفعال",sortOrder:"ترتیب نمایش",location:"موقعیت",link:"لینک",
+ editConfig:"ویرایش کانفیگ",deleteConfigQ:"این کانفیگ حذف شود؟",deleteConfigSub:"کاربران دیگر این کانفیگ را در فید دریافت نمی‌کنند.",
+ schemeErr:"لینک باید با اسکیم پروتکل شروع شود",configSaved:"کانفیگ ذخیره شد",configDeleted:"کانفیگ حذف شد",
+ noConfigs:"کانفیگی نیست",noConfigsSub:"با دکمه «افزودن کانفیگ» اولین کانفیگ را بسازید.",
+ noUsers:"کاربری پیدا نشد",noUsersSub:"جست‌وجو را تغییر دهید یا صبر کنید تا دستگاهی ثبت شود.",
+ addNode:"افزودن نود",nodeName:"نام نود",region:"منطقه",address:"آدرس سرور (IP یا دامنه)",
+ addressHint:"فقط برای ساخت دستور نصب استفاده می‌شود و به API فرستاده نمی‌شود.",
+ heartbeat:"آخرین ضربان",online:"آنلاین",stale:"کم‌تحرک",offline:"آفلاین",nodeUsage:"مصرف دوره",
+ restart:"ری‌استارت",update:"به‌روزرسانی",noEndpoint:"این عملیات هنوز endpoint در API ندارد؛ فقط رابط آن آماده است.",
+ provisionTitle:"راه‌اندازی نود",provisionSub:"نود ساخته شد. کلید را ذخیره کنید و دستور نصب را روی سرور اجرا کنید.",
+ nodeKeyOnce:"کلید نود فقط همین یک بار نمایش داده می‌شود؛ جایی امن ذخیره‌اش کنید.",
+ installCmd:"دستور نصب (یک‌بارمصرف)",provisionSteps:"مراحل راه‌اندازی",
+ step1:"با SSH به سرور وصل شوید",step2:"دستور نصب بالا را اجرا کنید",step3:"صبر کنید تا سرویس نود بالا بیاید",
+ step4:"در این صفحه وضعیت نود را بررسی کنید؛ ضربان اول یعنی اتصال موفق",
+ createNode:"ساخت نود",creating:"در حال ساخت…",nodeCreated:"نود ساخته شد",noNodes:"نودی نیست",
+ noNodesSub:"با «افزودن نود» اولین سرور را اضافه کنید.",sampleKey:"کلید نمونه (داده نمونه)",
+ daily:"روزانه",monthly:"ماهانه",perUser:"مصرف به‌ازای کاربر",perNode:"مصرف به‌ازای نود",
+ total:"مجموع",period:"دوره",noNodeUsageApi:"API فعلی مصرف را به‌ازای نود برنمی‌گرداند؛ این جدول فقط در حالت نمایشی داده دارد.",
+ capAlertsSub:"کاربران بالای ۸۰٪ سقف روزانه",ofCap:"از سقف",
+ auditFilter:"فیلتر بر اساس متن رویداد…",actor:"عامل",action:"رویداد",target:"هدف",time:"زمان",
+ noAudit:"رویدادی نیست",noAuditSub:"رویدادهای مدیریتی اینجا ثبت می‌شوند.",
+ backendStatus:"وضعیت بک‌اند",healthCheck:"بررسی سلامت",checking:"در حال بررسی…",healthy:"سالم",unhealthy:"پاسخ نمی‌دهد",
+ rateLimits:"محدودیت نرخ (Rate Limit)",rateNote:"مقادیر پیش‌فرض مستندشده در API؛ از طریق متغیر محیطی قابل تغییرند و از سرور خوانده نمی‌شوند.",
+ perMinute:"در دقیقه",rlUser:"کاربر (ثبت دستگاه)",rlDevice:"دستگاه",rlNode:"نود",rlAdmin:"مدیر",
+ maxDevices:"حداکثر دستگاه هر کاربر",sessionTtl:"مدت نشست مدیر",hours:"ساعت",
+ adminAccount:"حساب مدیر",mode:"حالت",demoMode:"نمایشی",realMode:"متصل به سرور",sessionEnds:"پایان نشست",
+ exportData:"خروجی داده‌ها",exportSub:"دانلود JSON از داده فعلی پنل (لینک‌های اشتراک ماسک‌شده‌اند).",exportBtn:"دانلود JSON",
+ appearance:"ظاهر و زبان",language:"زبان",theme:"تم",themeSystem:"سیستم",themeLight:"روشن",themeDark:"تیره",
+ apiSaved:"آدرس API ذخیره شد",saveApi:"ذخیره آدرس",exported:"فایل خروجی دانلود شد",
+ gb:"گیگابایت",mb:"مگابایت",kb:"کیلوبایت",byte:"بایت",tb:"ترابایت",
+ startsAt:"شروع دسترسی",sampleData:"داده نمونه",required:"این فیلد لازم است",
+ healthOk:"بک‌اند سالم است",version:"نسخه",service:"سرویس",
+ usersHint:"کاربران از ثبت دستگاه ساخته می‌شوند",devicesHint:"مجموع دستگاه‌های ثبت‌شده",
+ nodesHint:"ضربان در ۵ دقیقه اخیر",todayHint:"دانلود + آپلود امروز (UTC)",
+ chartEmpty:"داده مصرفی برای این بازه نیست.",overCap:"از سقف گذشته",nearCap:"نزدیک سقف",
+ configCount:"کانفیگ",enabledCount:"فعال",sortHint:"عدد کوچک‌تر = بالاتر",
+ linkMasked:"لینک ماسک‌شده",toggleHint:"خاموش = در فید کاربران نمی‌آید",
+ auditHint:"هر تغییر مدیریتی در همان تراکنش ثبت می‌شود",usageHint:"از تجمیع روزانه نودها",
+ settingsHint:"اتصال، محدودیت‌ها و ظاهر پنل",nodesHint2:"سرورهای خروجی و سلامت آن‌ها",
+ configsHint:"کانفیگ‌هایی که در فید کاربران می‌آیند",usersHint2:"وضعیت دسترسی، سقف و دستگاه‌ها",
+ dashHint:"نمای کلی سرویس در یک نگاه"},
+en:{appName:"ProNet",adminPanel:"Admin panel",loginTitle:"Admin sign in",loginSub:"Sign in to manage users, configs and nodes",
+ username:"Username",password:"Password",apiBase:"API base URL",apiBaseHint:"Default: same origin (/api/v1)",
+ signIn:"Sign in",signingIn:"Signing in…",or:"or",demoEnter:"Enter Demo mode",
+ demoNote:"Demo mode runs on sample data and never connects to a server.",
+ demoBanner:"داده نمونه / Sample data — Demo mode is on; nothing is saved to a server.",
+ badCreds:"Wrong username or password.",unreachable:"Server unreachable. Check the API URL or enter Demo mode.",
+ dashboard:"Dashboard",users:"Users & Devices",configs:"Configs",nodes:"Nodes / VPS",usage:"Usage",audit:"Audit Log",settings:"Settings",
+ logout:"Sign out",refresh:"Refresh data",refreshed:"Data refreshed",loadFail:"Failed to load data",
+ totalUsers:"Users",activeUsers:"active",devices:"Devices",nodesOnline:"Nodes online",usageToday:"Usage today",
+ ofTotal:"of total",lastDays:"last days",usageChart:"Daily usage",download:"Download",upload:"Upload",
+ nodeHealth:"Node health",recentAudit:"Recent activity",capAlerts:"Cap alerts",noAlerts:"No alerts; nobody is near their cap.",
+ viewAll:"View all",never:"Never",ago:"ago",justNow:"just now",min:"min",hour:"h",day:"d",
+ searchUsers:"Search user ID…",user:"User",state:"State",capUsage:"Cap / usage today",expiry:"Access ends",
+ deviceCount:"Devices",actions:"Actions",active:"Active",expired:"Expired",revoked:"Revoked",unlimited:"Unlimited",
+ noExpiry:"No end date",renew:"Renew",revoke:"Revoke",activate:"Activate",setCap:"Set cap",
+ renewTitle:"Renew access",renewSub:"Enter days and an optional new daily cap.",
+ days:"Days",capGB:"Daily cap (GB)",capOptional:"Empty = keep current cap",
+ cancel:"Cancel",save:"Save",confirm:"Confirm",delete:"Delete",edit:"Edit",add:"Add",close:"Close",copy:"Copy",copied:"Copied",
+ revokeUserQ:"Revoke this user's access?",revokeUserSub:"No new configs are served and nodes cut access on their next poll (30–60s).",
+ activateUserQ:"Reactivate this user's access?",done:"Done",demoAction:"Applied in Demo mode (sample data)",
+ devicesOf:"Devices",noDevices:"No devices registered.",revokeDevice:"Revoke device",rotateToken:"Rotate token",
+ revokedAt:"Revoked at",lastSeen:"Last seen",platform:"Platform",created:"Created",
+ tokenOnce:"The new token is shown only once; save it now. The old token no longer works.",
+ deviceRevoked:"Device revoked",tokenRotated:"Token rotated",
+ searchConfigs:"Search configs…",allCountries:"All countries",allProtocols:"All protocols",addConfig:"Add config",
+ configName:"Name",protocol:"Protocol",shareLink:"Share link",country:"Country",city:"City",
+ enabled:"Enabled",disabled:"Disabled",sortOrder:"Sort order",location:"Location",link:"Link",
+ editConfig:"Edit config",deleteConfigQ:"Delete this config?",deleteConfigSub:"Users will no longer receive it in their feed.",
+ schemeErr:"Link must start with the protocol scheme",configSaved:"Config saved",configDeleted:"Config deleted",
+ noConfigs:"No configs",noConfigsSub:"Use “Add config” to create the first one.",
+ noUsers:"No users found",noUsersSub:"Change the search or wait for a device to register.",
+ addNode:"Add node",nodeName:"Node name",region:"Region",address:"Server address (IP or domain)",
+ addressHint:"Used only to build the install command; not sent to the API.",
+ heartbeat:"Last heartbeat",online:"Online",stale:"Stale",offline:"Offline",nodeUsage:"Period usage",
+ restart:"Restart",update:"Update",noEndpoint:"This action has no API endpoint yet; only the UI is ready.",
+ provisionTitle:"Provision node",provisionSub:"Node created. Save the key and run the install command on the server.",
+ nodeKeyOnce:"The node key is shown only once; store it somewhere safe.",
+ installCmd:"One-time install command",provisionSteps:"Provisioning steps",
+ step1:"Connect to the server over SSH",step2:"Run the install command above",step3:"Wait for the node service to come up",
+ step4:"Check the node here; a first heartbeat means it connected",
+ createNode:"Create node",creating:"Creating…",nodeCreated:"Node created",noNodes:"No nodes",
+ noNodesSub:"Use “Add node” to add the first server.",sampleKey:"Sample key (sample data)",
+ daily:"Daily",monthly:"Monthly",perUser:"Usage per user",perNode:"Usage per node",
+ total:"Total",period:"Period",noNodeUsageApi:"The current API does not return per-node usage; this table only has data in Demo mode.",
+ capAlertsSub:"Users above 80% of their daily cap",ofCap:"of cap",
+ auditFilter:"Filter by action text…",actor:"Actor",action:"Action",target:"Target",time:"Time",
+ noAudit:"No entries",noAuditSub:"Admin actions are recorded here.",
+ backendStatus:"Backend status",healthCheck:"Check health",checking:"Checking…",healthy:"Healthy",unhealthy:"Not responding",
+ rateLimits:"Rate limits",rateNote:"Documented API defaults; env-configurable and not read from the server.",
+ perMinute:"per minute",rlUser:"User (device registration)",rlDevice:"Device",rlNode:"Node",rlAdmin:"Admin",
+ maxDevices:"Max devices per user",sessionTtl:"Admin session length",hours:"hours",
+ adminAccount:"Admin account",mode:"Mode",demoMode:"Demo",realMode:"Connected",sessionEnds:"Session ends",
+ exportData:"Export data",exportSub:"Download JSON of the current panel data (share links masked).",exportBtn:"Download JSON",
+ appearance:"Appearance & language",language:"Language",theme:"Theme",themeSystem:"System",themeLight:"Light",themeDark:"Dark",
+ apiSaved:"API URL saved",saveApi:"Save URL",exported:"Export downloaded",
+ gb:"GB",mb:"MB",kb:"KB",byte:"B",tb:"TB",
+ startsAt:"Access starts",sampleData:"Sample data",required:"This field is required",
+ healthOk:"Backend is healthy",version:"Version",service:"Service",
+ usersHint:"Users are created by device registration",devicesHint:"Total registered devices",
+ nodesHint:"Heartbeat within 5 minutes",todayHint:"Download + upload today (UTC)",
+ chartEmpty:"No usage data for this range.",overCap:"Over cap",nearCap:"Near cap",
+ configCount:"configs",enabledCount:"enabled",sortHint:"Lower = higher in feed",
+ linkMasked:"Masked link",toggleHint:"Off = not served in user feeds",
+ auditHint:"Every admin change is logged in the same transaction",usageHint:"From daily node aggregation",
+ settingsHint:"Connection, limits and panel appearance",nodesHint2:"Exit servers and their health",
+ configsHint:"Configs served in user feeds",usersHint2:"Access state, caps and devices",
+ dashHint:"The whole service at a glance"}
+};
+const PROTOCOLS=["vless","vmess","trojan","ss","wireguard","hysteria2"];
+const SECTIONS=["dashboard","users","configs","nodes","usage","audit","settings"];
+const NAV_ICON={dashboard:"grid",users:"users",configs:"sliders",nodes:"server",usage:"chart",audit:"list",settings:"gear"};
+const store={
+ get(k,d){try{const v=localStorage.getItem("pronet-panel-"+k);return v==null?d:v}catch(e){return d}},
+ set(k,v){try{localStorage.setItem("pronet-panel-"+k,v)}catch(e){}}
+};
+const S={
+ lang:store.get("lang","fa"), theme:store.get("theme","system"),
+ apiBase:store.get("api","/api/v1"),
+ mode:null, token:null, username:null, sessionEnds:null,
+ section:"dashboard", loading:false,
+ data:{users:[],configs:[],nodes:[],daily:[],audit:[],devices:{},nodeUsage:{}},
+ ui:{userSearch:"",configSearch:"",configCountry:"",configProtocol:"",auditFilter:"",
+     chartDays:30,usageMode:"daily",expandedUser:null,health:null}
+};
+const t=k=>(STR[S.lang]&&STR[S.lang][k])||STR.en[k]||k;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const GIB=1073741824;
+function fmtBytes(n){if(n==null||isNaN(n))return"—";const u=[[1099511627776,"tb"],[GIB,"gb"],[1048576,"mb"],[1024,"kb"],[1,"byte"]];
+ for(const[d,k]of u){if(Math.abs(n)>=d)return (n/d).toLocaleString(S.lang==="fa"?"fa-IR":"en-US",{maximumFractionDigits:n/d>=100?0:2})+" "+t(k)}return"0 "+t("byte")}
+function fmtNum(n){return Number(n||0).toLocaleString(S.lang==="fa"?"fa-IR":"en-US")}
+function fmtDate(ts){if(!ts)return"—";return new Intl.DateTimeFormat(S.lang==="fa"?"fa-IR":"en-GB",{dateStyle:"medium"}).format(new Date(ts*1000))}
+function fmtDateTime(ts){if(!ts)return"—";return new Intl.DateTimeFormat(S.lang==="fa"?"fa-IR":"en-GB",{dateStyle:"medium",timeStyle:"short"}).format(new Date(ts*1000))}
+function fmtAgo(ts){if(!ts)return t("never");const s=Math.max(0,Math.floor(Date.now()/1000-ts));
+ if(s<60)return t("justNow");if(s<3600)return fmtNum(Math.floor(s/60))+" "+t("min")+" "+t("ago");
+ if(s<86400)return fmtNum(Math.floor(s/3600))+" "+t("hour")+" "+t("ago");
+ return fmtNum(Math.floor(s/86400))+" "+t("day")+" "+t("ago")}
+function maskLink(link){if(!link)return"—";const m=String(link).match(/^([a-z0-9]+):\/\//i);
+ return (m?m[1]+"://":"")+"••••••••@••••.invalid/••••"}
+function nodeHealth(n){if(!n.last_seen_at)return"off";const s=Date.now()/1000-n.last_seen_at;
+ return s<300?"on":s<1800?"stale":"off"}
+function capPct(u){if(!u.daily_cap_bytes)return 0;return Math.min(100,Math.round(100*(u.used_today_bytes||0)/u.daily_cap_bytes))}
+function applyTheme(){const dark=S.theme==="dark"||(S.theme==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);
+ document.documentElement.dataset.theme=dark?"dark":"light"}
+function applyLang(){document.documentElement.lang=S.lang;document.documentElement.dir=S.lang==="fa"?"rtl":"ltr";
+ document.title="ProNet — "+t("adminPanel")}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(S.theme==="system")applyTheme()});
+function toast(msg,kind){const el=document.createElement("div");el.className="toast "+(kind||"");
+ el.innerHTML=`<span class="tic">${icon(kind==="err"?"x":kind==="warn"?"alert":"check","sm")}</span><span>${esc(msg)}</span>`;
+ $("#toasts").appendChild(el);setTimeout(()=>{el.classList.add("out");setTimeout(()=>el.remove(),320)},3400)}
+async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast(t("copied"))}
+ catch(e){const ta=document.createElement("textarea");ta.value=txt;document.body.appendChild(ta);ta.select();
+  try{document.execCommand("copy");toast(t("copied"))}catch(_){toast(txt,"warn")}ta.remove()}}
+/* ================= API ================= */
+function apiUrl(path){return S.apiBase.replace(/\/+$/,"")+path}
+async function api(path,opts){opts=opts||{};const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),8000);
+ try{const r=await fetch(apiUrl(path),{method:opts.method||"GET",signal:ctl.signal,
+   headers:Object.assign({"Content-Type":"application/json"},S.token?{Authorization:"Bearer "+S.token}:{},opts.headers||{}),
+   body:opts.body?JSON.stringify(opts.body):undefined});
+  let data=null;try{data=await r.json()}catch(e){}
+  if(!r.ok){const err=new Error((data&&data.error&&data.error.message)||("HTTP "+r.status));
+   err.status=r.status;err.code=data&&data.error&&data.error.code;throw err}
+  return data;
+ }finally{clearTimeout(to)}}
+async function loadReal(){S.loading=true;render();
+ try{const[users,configs,nodes,usage,audit]=await Promise.all([
+   api("/admin/users"),api("/admin/configs"),api("/admin/nodes"),
+   api("/admin/usage?days=366"),api("/admin/audit-log?limit=100")]);
+  S.data.users=users.users||[];S.data.configs=configs.configs||[];S.data.nodes=nodes.nodes||[];
+  S.data.daily=usage.daily||[];S.data.audit=audit.entries||[];S.data.devices={};S.data.nodeUsage={};
+ }finally{S.loading=false;render()}}
+/* ================= demo data ================= */
+function demoData(){const now=Math.floor(Date.now()/1000),day=86400;
+ const cap=n=>Math.round(n*GIB);
+ const users=[
+  {id:"usr_8f3ka91",state:"active",daily_cap_bytes:cap(1),used_today_bytes:cap(.42),subscription_starts_at:now-21*day,subscription_ends_at:now+9*day,device_count:2,created_at:now-21*day},
+  {id:"usr_2md7qx0",state:"active",daily_cap_bytes:cap(2),used_today_bytes:cap(1.87),subscription_starts_at:now-12*day,subscription_ends_at:now+18*day,device_count:3,created_at:now-12*day},
+  {id:"usr_9plw4e6",state:"active",daily_cap_bytes:cap(1),used_today_bytes:cap(1.04),subscription_starts_at:now-30*day,subscription_ends_at:now+2*day,device_count:1,created_at:now-30*day},
+  {id:"usr_5tgbn82",state:"expired",daily_cap_bytes:cap(1),used_today_bytes:0,subscription_starts_at:now-61*day,subscription_ends_at:now-1*day,device_count:1,created_at:now-61*day},
+  {id:"usr_7yhju31",state:"revoked",daily_cap_bytes:cap(1),used_today_bytes:cap(.1),subscription_starts_at:now-8*day,subscription_ends_at:now+22*day,device_count:2,created_at:now-8*day},
+  {id:"usr_3rfa65s",state:"active",daily_cap_bytes:cap(5),used_today_bytes:cap(1.2),subscription_starts_at:now-4*day,subscription_ends_at:null,device_count:4,created_at:now-4*day},
+  {id:"usr_6nmk09d",state:"active",daily_cap_bytes:cap(1),used_today_bytes:cap(.08),subscription_starts_at:now-2*day,subscription_ends_at:now+28*day,device_count:1,created_at:now-2*day},
+  {id:"usr_1zxcv47",state:"active",daily_cap_bytes:cap(2),used_today_bytes:cap(1.66),subscription_starts_at:now-15*day,subscription_ends_at:now+15*day,device_count:2,created_at:now-15*day}];
+ const devices={
+  usr_8f3ka91:[{device_id:"dev_a1b2c3",name:"Galaxy S23",platform:"android",created_at:now-21*day,last_seen_at:now-300,revoked_at:null,token_rotated_at:null},
+               {device_id:"dev_d4e5f6",name:"Windows PC",platform:"windows",created_at:now-9*day,last_seen_at:now-7200,revoked_at:null,token_rotated_at:now-3*day}],
+  usr_2md7qx0:[{device_id:"dev_g7h8i9",name:"iPhone 15",platform:"ios",created_at:now-12*day,last_seen_at:now-120,revoked_at:null,token_rotated_at:null},
+               {device_id:"dev_j1k2l3",name:"MacBook",platform:"macos",created_at:now-10*day,last_seen_at:now-3600,revoked_at:null,token_rotated_at:null},
+               {device_id:"dev_m4n5o6",name:"Old phone",platform:"android",created_at:now-11*day,last_seen_at:now-6*day,revoked_at:now-5*day,token_rotated_at:null}]};
+ users.forEach(u=>{if(!devices[u.id])devices[u.id]=Array.from({length:u.device_count},(_,i)=>(
+  {device_id:"dev_"+u.id.slice(4,8)+i,name:["Android phone","iPhone","Windows PC","Tablet"][i%4],
+   platform:["android","ios","windows","android"][i%4],created_at:u.created_at+i*day,
+   last_seen_at:now-(i+1)*5400,revoked_at:null,token_rotated_at:null}))});
+ const configs=[
+  {id:"cfg_01",name:"Frankfurt 1",protocol:"vless",share_link:"vless://sample@example.invalid:443#Frankfurt-1",country:"DE",city:"Frankfurt",enabled:true,sort_order:1,created_at:now-40*day},
+  {id:"cfg_02",name:"Frankfurt 2",protocol:"vless",share_link:"vless://sample@example.invalid:443#Frankfurt-2",country:"DE",city:"Frankfurt",enabled:true,sort_order:2,created_at:now-40*day},
+  {id:"cfg_03",name:"Amsterdam 1",protocol:"trojan",share_link:"trojan://sample@example.invalid:443#Amsterdam-1",country:"NL",city:"Amsterdam",enabled:true,sort_order:3,created_at:now-35*day},
+  {id:"cfg_04",name:"Helsinki 1",protocol:"hysteria2",share_link:"hysteria2://sample@example.invalid:443#Helsinki-1",country:"FI",city:"Helsinki",enabled:true,sort_order:4,created_at:now-20*day},
+  {id:"cfg_05",name:"Warsaw 1",protocol:"vmess",share_link:"vmess://sample@example.invalid:443#Warsaw-1",country:"PL",city:"Warsaw",enabled:false,sort_order:5,created_at:now-18*day},
+  {id:"cfg_06",name:"Istanbul 1",protocol:"ss",share_link:"ss://sample@example.invalid:8388#Istanbul-1",country:"TR",city:"Istanbul",enabled:true,sort_order:6,created_at:now-9*day}];
+ const nodes=[
+  {id:"node_fra1",name:"fra-1",region:"Frankfurt, DE",last_seen_at:now-45,created_at:now-40*day},
+  {id:"node_ams1",name:"ams-1",region:"Amsterdam, NL",last_seen_at:now-90,created_at:now-35*day},
+  {id:"node_hel1",name:"hel-1",region:"Helsinki, FI",last_seen_at:now-1400,created_at:now-20*day},
+  {id:"node_waw1",name:"waw-1",region:"Warsaw, PL",last_seen_at:now-3*day,created_at:now-18*day}];
+ const nodeUsage={node_fra1:cap(412),node_ams1:cap(286),node_hel1:cap(97),node_waw1:cap(12)};
+ const daily=[];const todayStart=now-(now%day);
+ for(let d=59;d>=0;d--){const ds=todayStart-d*day;const base=.55+.45*Math.sin(d/6.3)+((d*37)%10)/22;
+  users.slice(0,6).forEach((u,i)=>{const tot=cap(base*(0.35+((i*29+d*13)%10)/14));
+   daily.push({user_id:u.id,day_start:ds,upload_bytes:Math.round(tot*.18),download_bytes:Math.round(tot*.82)})})}
+ const audit=[
+  {id:104,actor_type:"admin",actor_id:"admin",action:"user.renewed",target_type:"user",target_id:"usr_8f3ka91",details:{days:30},created_at:now-1800},
+  {id:103,actor_type:"admin",actor_id:"admin",action:"config.updated",target_type:"config",target_id:"cfg_04",details:{name:"Helsinki 1",protocol:"hysteria2",enabled:true},created_at:now-5400},
+  {id:102,actor_type:"device",actor_id:"dev_g7h8i9",action:"device.token_rotated",target_type:"device",target_id:"dev_g7h8i9",details:{},created_at:now-10800},
+  {id:101,actor_type:"admin",actor_id:"admin",action:"user.cap_changed",target_type:"user",target_id:"usr_3rfa65s",details:{daily_cap_bytes:cap(5)},created_at:now-20000},
+  {id:100,actor_type:"admin",actor_id:"admin",action:"node.created",target_type:"node",target_id:"node_hel1",details:{name:"hel-1",region:"Helsinki, FI"},created_at:now-20*day},
+  {id:99,actor_type:"admin",actor_id:"admin",action:"user.revoked",target_type:"user",target_id:"usr_7yhju31",details:{},created_at:now-2*day},
+  {id:98,actor_type:"admin",actor_id:"admin",action:"config.created",target_type:"config",target_id:"cfg_06",details:{name:"Istanbul 1",protocol:"ss"},created_at:now-9*day},
+  {id:97,actor_type:"device",actor_id:"dev_m4n5o6",action:"device.revoked",target_type:"device",target_id:"dev_m4n5o6",details:{},created_at:now-5*day}];
+ return{users,configs,nodes,daily,audit,devices,nodeUsage}}
+function enterDemo(){S.mode="demo";S.username="admin (demo)";S.token=null;S.sessionEnds=null;
+ S.data=demoData();S.section=(location.hash.replace("#/","")||"dashboard");
+ if(!SECTIONS.includes(S.section))S.section="dashboard";render()}
+function pushAudit(action,targetType,targetId,details){if(S.mode!=="demo")return;
+ S.data.audit.unshift({id:(S.data.audit[0]?S.data.audit[0].id:0)+1,actor_type:"admin",actor_id:"admin",
+  action,target_type:targetType,target_id:targetId,details:details||{},created_at:Math.floor(Date.now()/1000)})}
+
+/* ================= modal ================= */
+let modalOnClose=null;
+function openModal(html,onMount){const root=$("#modal-root");
+ root.innerHTML=`<div class="overlay" data-action="overlay"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
+ const first=root.querySelector("input,select,textarea,button.btn.primary");if(first)setTimeout(()=>first.focus(),60);
+ if(onMount)onMount(root)}
+function closeModal(){$("#modal-root").innerHTML="";if(modalOnClose){const f=modalOnClose;modalOnClose=null;f()}}
+function confirmDialog(title,sub,btnLabel,danger,onOk){openModal(`
+ <h3>${esc(title)}</h3><p class="sheet-sub">${esc(sub)}</p>
+ <div class="sheet-actions"><button class="btn glassbtn" data-action="close-modal">${t("cancel")}</button>
+ <button class="btn ${danger?"danger":"primary"}" id="confirm-ok">${esc(btnLabel)}</button></div>`,
+ root=>{root.querySelector("#confirm-ok").onclick=()=>{closeModal();onOk()}})}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
+/* ================= shared bits ================= */
+function stateBadge(st){const map={active:["green","active"],expired:["amber","expired"],revoked:["red","revoked"]};
+ const m=map[st]||["grey",st];return `<span class="badge ${m[0]}"><span class="dot"></span>${esc(t(m[1])||st)}</span>`}
+function capBar(u){const p=capPct(u);const cls=p>=100?"over":p>=80?"warn":"";
+ return `<div style="min-width:150px"><div class="small" style="font-weight:650;white-space:nowrap">${fmtBytes(u.used_today_bytes)} <span class="muted">/ ${u.daily_cap_bytes?fmtBytes(u.daily_cap_bytes):t("unlimited")}</span></div>
+ <div class="progress ${cls}" style="margin-top:5px"><i style="width:${u.daily_cap_bytes?p:0}%"></i></div></div>`}
+function emptyState(ic,title,sub){return `<div class="empty">${icon(ic)}<b>${esc(title)}</b><span class="small">${esc(sub)}</span></div>`}
+function skeleton(){return `<div class="grid stats">${"<div class='skel' style='height:118px'></div>".repeat(4)}</div>
+ <div class="skel" style="height:280px;margin-top:16px"></div>`}
+function dailyTotals(days){const day=86400,now=Math.floor(Date.now()/1000),today=now-(now%day);
+ const map=new Map();S.data.daily.forEach(r=>{const cur=map.get(r.day_start)||{up:0,down:0};
+  cur.up+=r.upload_bytes||0;cur.down+=r.download_bytes||0;map.set(r.day_start,cur)});
+ const out=[];for(let d=days-1;d>=0;d--){const ds=today-d*day;const v=map.get(ds)||{up:0,down:0};
+  out.push({day_start:ds,up:v.up,down:v.down})}return out}
+function barChart(rows,labelFn){const max=Math.max(1,...rows.map(r=>r.up+r.down));
+ if(!rows.some(r=>r.up+r.down>0))return emptyState("chart",t("chartEmpty"),"");
+ const W=720,H=230,padB=26,padT=14,padL=52,n=rows.length,bw=(W-padL)/n,barW=Math.max(3,Math.min(26,bw*.58));
+ const bars=rows.map((r,i)=>{const x=padL+i*bw+(bw-barW)/2,tot=r.up+r.down;
+  const hD=(H-padB-padT)*(r.down/max),hU=(H-padB-padT)*(r.up/max),y=H-padB;
+  const lbl=labelFn(r);
+  return `<g><title>${esc(lbl)} — ${t("download")} ${fmtBytes(r.down)} · ${t("upload")} ${fmtBytes(r.up)}</title>
+   <rect x="${x}" y="${y-hD}" width="${barW}" height="${Math.max(hD,tot?2:0)}" rx="3" fill="#2f7fe0"/>
+   <rect x="${x}" y="${y-hD-hU}" width="${barW}" height="${hU}" rx="3" fill="#34c759" opacity=".85"/></g>`}).join("");
+ const step=Math.ceil(n/8);const labels=rows.map((r,i)=>i%step?"":
+  `<text x="${padL+i*bw+bw/2}" y="${H-7}" text-anchor="middle" font-size="10.5" fill="var(--label3)">${esc(labelFn(r,true))}</text>`).join("");
+ const grid=[0,.5,1].map(f=>{const y=H-padB-(H-padB-padT)*f;
+  return `<line x1="${padL}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--hairline)"/>
+   <text x="${padL-6}" y="${y+3}" text-anchor="end" font-size="10" fill="var(--label3)">${esc(fmtBytes(max*f))}</text>`}).join("");
+ return `<div class="chart-box" dir="ltr"><svg viewBox="0 0 ${W} ${H}" role="img">${grid}${bars}${labels}</svg></div>
+  <div class="legend" style="margin-top:6px"><span><i style="background:#2f7fe0"></i>${t("download")}</span>
+  <span><i style="background:#34c759"></i>${t("upload")}</span></div>`}
+function capAlerts(){return S.data.users.filter(u=>u.daily_cap_bytes&&capPct(u)>=80)
+ .sort((a,b)=>capPct(b)-capPct(a))}
+function alertsHtml(limit){const list=capAlerts().slice(0,limit||50);
+ if(!list.length)return `<p class="small muted" style="padding:8px 0">${icon("check","sm")} ${t("noAlerts")}</p>`;
+ return list.map(u=>{const p=capPct(u);return `<div class="list-row">
+  <span class="health-dot ${p>=100?"off":"stale"}"></span>
+  <div style="flex:1;min-width:0"><b class="mono">${esc(u.id)}</b>
+   <div class="tiny">${fmtBytes(u.used_today_bytes)} / ${fmtBytes(u.daily_cap_bytes)} · ${p>=100?t("overCap"):t("nearCap")}</div></div>
+  <span class="badge ${p>=100?"red":"amber"}">${fmtNum(p)}٪ ${t("ofCap")}</span></div>`}).join("")}
+function auditRow(e){return `<div class="list-row">
+ <span class="ic-wrap tint-blue" style="width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center">${icon(e.actor_type==="device"?"phone":"shield","sm")}</span>
+ <div style="flex:1;min-width:0"><b class="mono" style="direction:ltr">${esc(e.action)}</b>
+  <div class="tiny">${esc(e.actor_id||"")} → ${esc(e.target_type||"")} <span class="mono">${esc(e.target_id||"")}</span></div></div>
+ <span class="tiny" style="white-space:nowrap">${fmtAgo(e.created_at)}</span></div>`}
+function nodeRow(n,compact){const h=nodeHealth(n);
+ const lbl=h==="on"?t("online"):h==="stale"?t("stale"):t("offline");
+ const badge=h==="on"?"green":h==="stale"?"amber":"red";
+ return `<div class="list-row"><span class="health-dot ${h}"></span>
+  <div style="flex:1;min-width:0"><b>${esc(n.name)}</b> <span class="tiny mono">${esc(n.id)}</span>
+   <div class="tiny">${esc(n.region||"—")} · ${t("heartbeat")}: ${fmtAgo(n.last_seen_at)}</div></div>
+  ${compact?"":`<span class="small muted">${S.data.nodeUsage[n.id]!=null?fmtBytes(S.data.nodeUsage[n.id]):"—"}</span>`}
+  <span class="badge ${badge}"><span class="dot"></span>${lbl}</span></div>`}
+/* ================= login ================= */
+let loginError="";
+function langSeg(){return `<div class="seg" role="group" aria-label="${t("language")}">
+ <button data-action="lang" data-v="fa" class="${S.lang==="fa"?"on":""}">فارسی</button>
+ <button data-action="lang" data-v="en" class="${S.lang==="en"?"on":""}">English</button></div>`}
+function themeSeg(){return `<div class="seg" role="group" aria-label="${t("theme")}">
+ ${[["system","themeSystem"],["light","themeLight"],["dark","themeDark"]].map(([v,k])=>
+  `<button data-action="theme" data-v="${v}" class="${S.theme===v?"on":""}">${t(k)}</button>`).join("")}</div>`}
+function renderLogin(){$("#app").innerHTML=`
+ <div class="login-wrap"><form class="login-card glass" id="login-form">
+  <div class="logo-mark">${icon("shield")}</div>
+  <h1>${t("appName")}</h1><p class="sub">${t("loginSub")}</p>
+  <div class="login-tools">${langSeg()}${themeSeg()}</div>
+  ${loginError?`<div class="alert ${loginError==="unreachable"?"amber":"red"}">${icon("alert","sm")}<span>${t(loginError)}</span></div>`:""}
+  <div class="field"><label for="li-user">${t("username")}</label>
+   <input class="input" id="li-user" autocomplete="username" required dir="ltr" style="text-align:left"></div>
+  <div class="field"><label for="li-pass">${t("password")}</label>
+   <input class="input" id="li-pass" type="password" autocomplete="current-password" required dir="ltr" style="text-align:left"></div>
+  <div class="field"><label for="li-api">${t("apiBase")}</label>
+   <input class="input mono" id="li-api" value="${esc(S.apiBase)}" dir="ltr" style="text-align:left">
+   <div class="tiny" style="margin-top:5px">${t("apiBaseHint")}</div></div>
+  <button class="btn primary" style="width:100%;padding:13px" id="li-submit" type="submit">${t("signIn")}</button>
+  <div class="divider">${t("or")}</div>
+  <button class="btn glassbtn" style="width:100%;padding:13px" type="button" data-action="demo">${icon("play","sm")} ${t("demoEnter")}</button>
+  <p class="tiny" style="text-align:center;margin-top:12px">${t("demoNote")}</p>
+ </form></div>`;
+ $("#login-form").addEventListener("submit",async e=>{e.preventDefault();
+  const btn=$("#li-submit");btn.disabled=true;btn.textContent=t("signingIn");
+  S.apiBase=$("#li-api").value.trim()||"/api/v1";store.set("api",S.apiBase);
+  const username=$("#li-user").value.trim();
+  try{const r=await api("/admin/login",{method:"POST",body:{username,password:$("#li-pass").value}});
+   S.mode="real";S.token=r.admin_token;S.username=username;S.sessionEnds=r.expires_at;loginError="";
+   try{sessionStorage.setItem("pronet-panel-token",S.token);
+       sessionStorage.setItem("pronet-panel-user",username);
+       sessionStorage.setItem("pronet-panel-exp",String(r.expires_at||""))}catch(_){}
+   S.section="dashboard";location.hash="#/dashboard";render();
+   await loadReal();
+  }catch(err){loginError=err.status===401?"badCreds":"unreachable";renderLogin()}})}
+/* ================= shell ================= */
+function render(){applyLang();applyTheme();
+ if(!S.mode){renderLogin();return}
+ const sec=S.section;
+ const nav=SECTIONS.map(s=>`<button class="nav-item ${s===sec?"on":""}" data-action="nav" data-v="${s}">${icon(NAV_ICON[s])}<span>${t(s)}</span></button>`).join("");
+ const bottom=SECTIONS.map(s=>`<button class="${s===sec?"on":""}" data-action="nav" data-v="${s}">${icon(NAV_ICON[s])}<span>${t(s).split(" ")[0]}</span></button>`).join("");
+ const hints={dashboard:"dashHint",users:"usersHint2",configs:"configsHint",nodes:"nodesHint2",usage:"usageHint",audit:"auditHint",settings:"settingsHint"};
+ $("#app").innerHTML=`<div class="shell">
+  <aside class="sidebar">
+   <div class="side-brand"><div class="logo-mark">${icon("shield")}</div>
+    <div><b>${t("appName")}</b><span>${t("adminPanel")}</span></div></div>
+   ${nav}
+   <div class="side-foot">
+    <div class="tiny" style="padding:0 10px 8px">${esc(S.username||"")} · ${S.mode==="demo"?t("demoMode"):t("realMode")}</div>
+    <button class="nav-item" data-action="logout">${icon("logout")}<span>${t("logout")}</span></button>
+   </div>
+  </aside>
+  <main class="main">
+   <div class="topbar"><div style="margin-inline-end:auto"><h2>${t(sec)}</h2>
+     <div class="tiny">${t(hints[sec])}</div></div>
+    ${langSeg()}
+    <button class="iconbtn" data-action="refresh" title="${t("refresh")}" aria-label="${t("refresh")}">${icon("refresh","sm")}</button>
+    <button class="iconbtn hide-mobile" data-action="logout" title="${t("logout")}" aria-label="${t("logout")}">${icon("logout","sm")}</button>
+   </div>
+   ${S.mode==="demo"?`<div class="demo-banner">${icon("alert","sm")}<span>${t("demoBanner")}</span></div>`:""}
+   <div id="section">${S.loading?skeleton():sectionHtml(sec)}</div>
+  </main>
+  <nav class="bottom-nav">${bottom}</nav>
+ </div>`;
+ bindSection(sec)}
+function sectionHtml(sec){return {dashboard:dashboardHtml,users:usersHtml,configs:configsHtml,
+ nodes:nodesHtml,usage:usageHtml,audit:auditHtml,settings:settingsHtml}[sec]()}
+/* ================= dashboard ================= */
+function dashboardHtml(){const d=S.data;
+ const active=d.users.filter(u=>u.state==="active").length;
+ const devices=d.users.reduce((a,u)=>a+(u.device_count||0),0);
+ const online=d.nodes.filter(n=>nodeHealth(n)==="on").length;
+ const today=d.users.reduce((a,u)=>a+(u.used_today_bytes||0),0);
+ const stats=[
+  ["users","tint-blue",fmtNum(d.users.length),t("totalUsers"),fmtNum(active)+" "+t("activeUsers")+" · "+t("usersHint")],
+  ["phone","tint-violet",fmtNum(devices),t("devices"),t("devicesHint")],
+  ["server","tint-green",fmtNum(online)+" / "+fmtNum(d.nodes.length),t("nodesOnline"),t("nodesHint")],
+  ["activity","tint-amber",fmtBytes(today),t("usageToday"),t("todayHint")]];
+ const rows=dailyTotals(S.ui.chartDays);
+ return `<div class="grid stats">${stats.map(([ic,tint,num,lbl,hint])=>`
+  <div class="stat-card glass"><div class="ic-wrap ${tint}">${icon(ic)}</div>
+   <div class="num">${num}</div><div class="lbl">${lbl}</div><div class="hint">${hint}</div></div>`).join("")}</div>
+ <div class="grid two" style="margin-top:16px">
+  <div class="card glass"><div class="card-head"><h3>${t("usageChart")}</h3>
+   <div class="seg">${[7,30].map(n=>`<button data-action="chart-days" data-v="${n}" class="${S.ui.chartDays===n?"on":""}">${fmtNum(n)} ${t("day")}</button>`).join("")}</div></div>
+   ${barChart(rows,r=>fmtDate(r.day_start))}</div>
+  <div class="card glass"><div class="card-head"><h3>${t("capAlerts")}</h3>
+   <button class="btn ghost sm" data-action="nav" data-v="usage">${t("viewAll")}</button></div>
+   ${alertsHtml(5)}</div>
+ </div>
+ <div class="grid half" style="margin-top:16px">
+  <div class="card glass"><div class="card-head"><h3>${t("nodeHealth")}</h3>
+   <button class="btn ghost sm" data-action="nav" data-v="nodes">${t("viewAll")}</button></div>
+   ${d.nodes.length?d.nodes.map(n=>nodeRow(n,true)).join(""):emptyState("server",t("noNodes"),t("noNodesSub"))}</div>
+  <div class="card glass"><div class="card-head"><h3>${t("recentAudit")}</h3>
+   <button class="btn ghost sm" data-action="nav" data-v="audit">${t("viewAll")}</button></div>
+   ${d.audit.length?d.audit.slice(0,5).map(auditRow).join(""):emptyState("list",t("noAudit"),t("noAuditSub"))}</div>
+ </div>`}
+
+/* ================= users ================= */
+function usersHtml(){const q=S.ui.userSearch.trim().toLowerCase();
+ const list=S.data.users.filter(u=>!q||u.id.toLowerCase().includes(q)||u.state.includes(q));
+ return `<div class="toolbar"><div class="search-box">${icon("search","sm")}
+   <input class="input" id="user-search" placeholder="${t("searchUsers")}" value="${esc(S.ui.userSearch)}"></div>
+   <span class="small muted">${fmtNum(list.length)} ${t("totalUsers")} · ${fmtNum(S.data.users.filter(u=>u.state==="active").length)} ${t("activeUsers")}</span></div>
+ <div class="card glass" style="padding:10px 16px"><div class="table-wrap"><table>
+  <thead><tr><th>${t("user")}</th><th>${t("state")}</th><th>${t("capUsage")}</th><th>${t("expiry")}</th><th>${t("deviceCount")}</th><th style="text-align:end">${t("actions")}</th></tr></thead>
+  <tbody>${list.length?list.map(userRow).join(""):`<tr><td colspan="6">${emptyState("users",t("noUsers"),t("noUsersSub"))}</td></tr>`}</tbody>
+ </table></div></div>`}
+function userRow(u){const open=S.ui.expandedUser===u.id;
+ let row=`<tr><td><b class="mono">${esc(u.id)}</b><div class="tiny">${t("created")}: ${fmtDate(u.created_at)}</div></td>
+  <td>${stateBadge(u.state)}</td><td>${capBar(u)}</td>
+  <td>${u.subscription_ends_at?fmtDate(u.subscription_ends_at):t("noExpiry")}
+   <div class="tiny">${t("startsAt")}: ${fmtDate(u.subscription_starts_at)}</div></td>
+  <td><button class="btn glassbtn sm" data-action="toggle-devices" data-v="${esc(u.id)}">${icon("phone","sm")} ${fmtNum(u.device_count||0)}
+   <span class="chev ${open?"open":""}">${icon("chev","sm")}</span></button></td>
+  <td><div class="row-actions">
+   <button class="btn glassbtn sm" data-action="renew" data-v="${esc(u.id)}">${icon("refresh","sm")} ${t("renew")}</button>
+   <button class="btn glassbtn sm" data-action="set-cap" data-v="${esc(u.id)}">${t("setCap")}</button>
+   ${u.state==="revoked"
+     ?`<button class="btn glassbtn sm" data-action="activate-user" data-v="${esc(u.id)}">${icon("play","sm")} ${t("activate")}</button>`
+     :`<button class="btn danger sm" data-action="revoke-user" data-v="${esc(u.id)}">${icon("ban","sm")} ${t("revoke")}</button>`}
+  </div></td></tr>`;
+ if(open)row+=`<tr><td colspan="6" style="padding-top:2px">${devicesHtml(u.id)}</td></tr>`;
+ return row}
+function devicesHtml(userId){const list=S.data.devices[userId];
+ if(!list)return `<div class="devices-box"><div class="skel" style="height:52px;margin:10px 0"></div></div>`;
+ if(!list.length)return `<div class="devices-box">${emptyState("phone",t("noDevices"),"")}</div>`;
+ return `<div class="devices-box"><div class="tiny" style="padding:10px 2px 2px;font-weight:700;color:var(--section)">${t("devicesOf")}</div>
+ ${list.map(d=>`<div class="device-row">
+   <span class="ic-wrap tint-violet" style="width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center">${icon("phone","sm")}</span>
+   <div style="flex:1;min-width:150px"><b>${esc(d.name||d.device_id)}</b> <span class="tiny mono">${esc(d.device_id)}</span>
+    <div class="tiny">${esc(d.platform||"—")} · ${t("lastSeen")}: ${fmtAgo(d.last_seen_at)}${d.revoked_at?" · "+t("revokedAt")+" "+fmtDate(d.revoked_at):""}</div></div>
+   ${d.revoked_at?stateBadge("revoked"):stateBadge("active")}
+   ${d.revoked_at?"":`<div class="row-actions">
+     <button class="btn glassbtn sm" data-action="rotate-device" data-v="${esc(d.device_id)}" data-u="${esc(userId)}">${icon("rotate","sm")} ${t("rotateToken")}</button>
+     <button class="btn danger sm" data-action="revoke-device" data-v="${esc(d.device_id)}" data-u="${esc(userId)}">${t("revokeDevice")}</button></div>`}
+  </div>`).join("")}</div>`}
+async function ensureDevices(userId){if(S.data.devices[userId])return;
+ if(S.mode==="demo"){S.data.devices[userId]=[];return}
+ try{const r=await api(`/admin/users/${encodeURIComponent(userId)}/devices`);
+  S.data.devices[userId]=r.devices||[]}catch(e){S.data.devices[userId]=[];toast(t("loadFail"),"err")}
+ render()}
+function findUser(id){return S.data.users.find(u=>u.id===id)}
+async function mutate(fn,demoFn,successMsg){try{
+  if(S.mode==="demo"){demoFn();toast(successMsg+" — "+t("demoAction"));render();return}
+  await fn();toast(successMsg);await loadReal();
+ }catch(e){toast(e.message||t("loadFail"),"err")}}
+function renewDialog(u){openModal(`<h3>${t("renewTitle")}</h3>
+ <p class="sheet-sub"><span class="mono">${esc(u.id)}</span> · ${t("expiry")}: ${u.subscription_ends_at?fmtDate(u.subscription_ends_at):t("noExpiry")}</p>
+ <div class="form-grid">
+  <div class="field"><label>${t("days")}</label><input class="input" id="rn-days" type="number" min="1" max="3650" value="30"></div>
+  <div class="field"><label>${t("capGB")}</label><input class="input" id="rn-cap" type="number" min="0" step="0.5"
+    placeholder="${u.daily_cap_bytes?(u.daily_cap_bytes/GIB):""}"><div class="tiny" style="margin-top:5px">${t("capOptional")}</div></div>
+ </div>
+ <div class="sheet-actions"><button class="btn glassbtn" data-action="close-modal">${t("cancel")}</button>
+ <button class="btn primary" id="rn-ok">${t("renew")}</button></div>`,
+ root=>{root.querySelector("#rn-ok").onclick=()=>{const days=parseInt(root.querySelector("#rn-days").value,10);
+   const capVal=root.querySelector("#rn-cap").value;
+   if(!days||days<1||days>3650){toast(t("required"),"err");return}
+   const body={days};if(capVal!=="")body.daily_cap_bytes=Math.round(parseFloat(capVal)*GIB);
+   closeModal();
+   mutate(()=>api(`/admin/users/${encodeURIComponent(u.id)}/renew`,{method:"POST",body}),
+    ()=>{const now=Math.floor(Date.now()/1000);
+     u.subscription_ends_at=(u.state==="active"&&u.subscription_ends_at&&u.subscription_ends_at>now
+       ?u.subscription_ends_at:now)+days*86400;
+     if(u.state!=="active")u.subscription_starts_at=now;
+     u.state="active";if(body.daily_cap_bytes!=null)u.daily_cap_bytes=body.daily_cap_bytes;
+     pushAudit("user.renewed","user",u.id,{days})},t("done"))}})}
+function capDialog(u){openModal(`<h3>${t("setCap")}</h3>
+ <p class="sheet-sub"><span class="mono">${esc(u.id)}</span> · ${t("capUsage")}: ${u.daily_cap_bytes?fmtBytes(u.daily_cap_bytes):t("unlimited")}</p>
+ <div class="field"><label>${t("capGB")}</label>
+  <input class="input" id="cap-val" type="number" min="0" step="0.5" value="${u.daily_cap_bytes?(u.daily_cap_bytes/GIB):0}"></div>
+ <div class="sheet-actions"><button class="btn glassbtn" data-action="close-modal">${t("cancel")}</button>
+ <button class="btn primary" id="cap-ok">${t("save")}</button></div>`,
+ root=>{root.querySelector("#cap-ok").onclick=()=>{const v=parseFloat(root.querySelector("#cap-val").value);
+   if(isNaN(v)||v<0){toast(t("required"),"err");return}
+   const bytes=Math.round(v*GIB);closeModal();
+   mutate(()=>api(`/admin/users/${encodeURIComponent(u.id)}/cap`,{method:"PUT",body:{daily_cap_bytes:bytes}}),
+    ()=>{u.daily_cap_bytes=bytes;pushAudit("user.cap_changed","user",u.id,{daily_cap_bytes:bytes})},t("done"))}})}
+function tokenDialog(title,token,isSample){openModal(`<h3>${esc(title)}</h3>
+ <p class="sheet-sub">${t("tokenOnce")}${isSample?" ("+t("sampleData")+")":""}</p>
+ <div class="key-once"><div class="code-block" style="background:none;color:var(--label);padding:0">${esc(token)}</div></div>
+ <div class="sheet-actions"><button class="btn glassbtn" data-action="copy" data-v="${esc(token)}">${icon("copy","sm")} ${t("copy")}</button>
+ <button class="btn primary" data-action="close-modal">${t("close")}</button></div>`)}
+
+/* ================= configs ================= */
+function configsHtml(){const q=S.ui.configSearch.trim().toLowerCase();
+ const countries=[...new Set(S.data.configs.map(c=>c.country).filter(Boolean))].sort();
+ const list=S.data.configs.filter(c=>(!q||(c.name+" "+c.protocol+" "+(c.city||"")).toLowerCase().includes(q))
+  &&(!S.ui.configCountry||c.country===S.ui.configCountry)
+  &&(!S.ui.configProtocol||c.protocol===S.ui.configProtocol))
+  .slice().sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
+ return `<div class="toolbar"><div class="search-box">${icon("search","sm")}
+   <input class="input" id="config-search" placeholder="${t("searchConfigs")}" value="${esc(S.ui.configSearch)}"></div>
+  <select class="input" id="config-country"><option value="">${t("allCountries")}</option>
+   ${countries.map(c=>`<option ${S.ui.configCountry===c?"selected":""}>${esc(c)}</option>`).join("")}</select>
+  <select class="input" id="config-protocol"><option value="">${t("allProtocols")}</option>
+   ${PROTOCOLS.map(p=>`<option ${S.ui.configProtocol===p?"selected":""}>${p}</option>`).join("")}</select>
+  <span class="small muted">${fmtNum(list.length)} ${t("configCount")} · ${fmtNum(S.data.configs.filter(c=>c.enabled).length)} ${t("enabledCount")}</span>
+  <button class="btn primary" data-action="add-config" style="margin-inline-start:auto">${icon("plus","sm")} ${t("addConfig")}</button></div>
+ <div class="card glass" style="padding:10px 16px"><div class="table-wrap"><table>
+  <thead><tr><th>${t("configName")}</th><th>${t("protocol")}</th><th>${t("location")}</th><th>${t("link")}</th><th>${t("sortOrder")}</th><th>${t("enabled")}</th><th style="text-align:end">${t("actions")}</th></tr></thead>
+  <tbody>${list.length?list.map(c=>`<tr>
+   <td><b>${esc(c.name)}</b><div class="tiny mono">${esc(c.id)}</div></td>
+   <td><span class="chip down mono">${esc(c.protocol)}</span></td>
+   <td>${esc([c.city,c.country].filter(Boolean).join(", ")||"—")}</td>
+   <td><span class="mono muted" title="${t("linkMasked")}">${esc(maskLink(c.share_link))}</span></td>
+   <td>${fmtNum(c.sort_order||0)}</td>
+   <td><button class="switch ${c.enabled?"on":""}" role="switch" aria-checked="${!!c.enabled}"
+     aria-label="${t("enabled")}: ${esc(c.name)}" data-action="toggle-config" data-v="${esc(c.id)}"></button></td>
+   <td><div class="row-actions">
+    <button class="btn glassbtn sm" data-action="edit-config" data-v="${esc(c.id)}">${icon("edit","sm")} ${t("edit")}</button>
+    <button class="btn danger sm" data-action="delete-config" data-v="${esc(c.id)}">${icon("trash","sm")} ${t("delete")}</button>
+   </div></td></tr>`).join("")
+   :`<tr><td colspan="7">${emptyState("sliders",t("noConfigs"),t("noConfigsSub"))}</td></tr>`}</tbody>
+ </table></div></div>`}
+function configDialog(c){const isNew=!c;c=c||{name:"",protocol:"vless",share_link:"",country:"",city:"",enabled:true,sort_order:S.data.configs.length+1};
+ openModal(`<h3>${isNew?t("addConfig"):t("editConfig")}</h3><p class="sheet-sub">${t("configsHint")}</p>
+ <div class="form-grid">
+  <div class="field"><label>${t("configName")} *</label><input class="input" id="cf-name" value="${esc(c.name)}"></div>
+  <div class="field"><label>${t("protocol")}</label><select class="input" id="cf-protocol">
+   ${PROTOCOLS.map(p=>`<option ${c.protocol===p?"selected":""}>${p}</option>`).join("")}</select></div>
+  <div class="field full"><label>${t("shareLink")} *</label>
+   <textarea class="input mono" id="cf-link" dir="ltr" style="text-align:left" placeholder="vless://…">${esc(c.share_link)}</textarea></div>
+  <div class="field"><label>${t("country")}</label><input class="input" id="cf-country" value="${esc(c.country||"")}" placeholder="DE" maxlength="8"></div>
+  <div class="field"><label>${t("city")}</label><input class="input" id="cf-city" value="${esc(c.city||"")}"></div>
+  <div class="field"><label>${t("sortOrder")}</label><input class="input" id="cf-sort" type="number" value="${c.sort_order||0}">
+   <div class="tiny" style="margin-top:5px">${t("sortHint")}</div></div>
+  <div class="field"><label>${t("enabled")}</label>
+   <div style="display:flex;align-items:center;gap:10px;padding-top:4px">
+    <button type="button" class="switch ${c.enabled?"on":""}" id="cf-enabled" role="switch" aria-checked="${!!c.enabled}"></button>
+    <span class="tiny">${t("toggleHint")}</span></div></div>
+ </div>
+ <div class="sheet-actions"><button class="btn glassbtn" data-action="close-modal">${t("cancel")}</button>
+ <button class="btn primary" id="cf-ok">${t("save")}</button></div>`,
+ root=>{const sw=root.querySelector("#cf-enabled");
+  sw.onclick=()=>{sw.classList.toggle("on");sw.setAttribute("aria-checked",sw.classList.contains("on"))};
+  root.querySelector("#cf-ok").onclick=()=>{
+   const body={name:root.querySelector("#cf-name").value.trim(),
+    protocol:root.querySelector("#cf-protocol").value,
+    share_link:root.querySelector("#cf-link").value.trim(),
+    country:root.querySelector("#cf-country").value.trim()||null,
+    city:root.querySelector("#cf-city").value.trim()||null,
+    enabled:sw.classList.contains("on"),
+    sort_order:parseInt(root.querySelector("#cf-sort").value,10)||0};
+   if(!body.name||!body.share_link){toast(t("required"),"err");return}
+   if(!body.share_link.startsWith(body.protocol+"://")){toast(t("schemeErr")+" ("+body.protocol+"://)","err");return}
+   closeModal();
+   mutate(()=>isNew?api("/admin/configs",{method:"POST",body})
+                  :api(`/admin/configs/${encodeURIComponent(c.id)}`,{method:"PUT",body}),
+    ()=>{if(isNew){S.data.configs.push(Object.assign({id:"cfg_"+Math.random().toString(36).slice(2,8),
+        created_at:Math.floor(Date.now()/1000)},body));pushAudit("config.created","config",body.name,{name:body.name,protocol:body.protocol})}
+      else{Object.assign(c,body);pushAudit("config.updated","config",c.id,{name:body.name,protocol:body.protocol,enabled:body.enabled})}},
+    t("configSaved"))}})}
+/* ================= nodes ================= */
+function nodesHtml(){const d=S.data;
+ return `<div class="toolbar"><span class="small muted">${fmtNum(d.nodes.filter(n=>nodeHealth(n)==="on").length)} / ${fmtNum(d.nodes.length)} ${t("online")}</span>
+  <button class="btn primary" data-action="add-node" style="margin-inline-start:auto">${icon("plus","sm")} ${t("addNode")}</button></div>
+ <div class="card glass">${d.nodes.length?d.nodes.map(n=>{const h=nodeHealth(n);
+   return `<div class="list-row"><span class="health-dot ${h}"></span>
+    <div style="flex:1;min-width:170px"><b>${esc(n.name)}</b> <span class="tiny mono">${esc(n.id)}</span>
+     <div class="tiny">${t("region")}: ${esc(n.region||"—")} · ${t("heartbeat")}: ${fmtAgo(n.last_seen_at)} · ${t("created")}: ${fmtDate(n.created_at)}</div></div>
+    <div style="text-align:end"><div class="small" style="font-weight:700">${S.data.nodeUsage[n.id]!=null?fmtBytes(S.data.nodeUsage[n.id]):"—"}</div>
+     <div class="tiny">${t("nodeUsage")}</div></div>
+    <span class="badge ${h==="on"?"green":h==="stale"?"amber":"red"}"><span class="dot"></span>${h==="on"?t("online"):h==="stale"?t("stale"):t("offline")}</span>
+    <div class="row-actions">
+     <button class="btn glassbtn sm" data-action="node-restart" data-v="${esc(n.id)}">${icon("refresh","sm")} ${t("restart")}</button>
+     <button class="btn glassbtn sm" data-action="node-update" data-v="${esc(n.id)}">${icon("download","sm")} ${t("update")}</button>
+    </div></div>`}).join("")
+  :emptyState("server",t("noNodes"),t("noNodesSub"))}</div>`}
+function addNodeDialog(){openModal(`<h3>${t("addNode")}</h3><p class="sheet-sub">${t("nodesHint2")}</p>
+ <div class="field"><label>${t("nodeName")} *</label><input class="input" id="nd-name" placeholder="fra-2" dir="ltr" style="text-align:left"></div>
+ <div class="field"><label>${t("region")}</label><input class="input" id="nd-region" placeholder="Frankfurt, DE"></div>
+ <div class="field"><label>${t("address")}</label><input class="input mono" id="nd-address" placeholder="203.0.113.10" dir="ltr" style="text-align:left">
+  <div class="tiny" style="margin-top:5px">${t("addressHint")}</div></div>
+ <div class="sheet-actions"><button class="btn glassbtn" data-action="close-modal">${t("cancel")}</button>
+ <button class="btn primary" id="nd-ok">${t("createNode")}</button></div>`,
+ root=>{root.querySelector("#nd-ok").onclick=async()=>{
+  const name=root.querySelector("#nd-name").value.trim();
+  const region=root.querySelector("#nd-region").value.trim()||null;
+  const address=root.querySelector("#nd-address").value.trim();
+  if(!name){toast(t("required"),"err");return}
+  const btn=root.querySelector("#nd-ok");btn.disabled=true;btn.textContent=t("creating");
+  try{let id,key;
+   if(S.mode==="demo"){id="node_"+Math.random().toString(36).slice(2,7);
+    key="sample-node-key-"+Math.random().toString(36).slice(2,14);
+    S.data.nodes.push({id,name,region,last_seen_at:null,created_at:Math.floor(Date.now()/1000)});
+    S.data.nodeUsage[id]=0;pushAudit("node.created","node",id,{name,region})}
+   else{const r=await api("/admin/nodes",{method:"POST",body:{name,region}});id=r.id;key=r.node_key}
+   provisionDialog({id,name,region,address,key});
+   if(S.mode!=="demo")loadReal().catch(()=>{});
+  }catch(e){toast(e.message||t("loadFail"),"err");btn.disabled=false;btn.textContent=t("createNode")}}})}
+function provisionDialog(n){const apiOrigin=S.apiBase.startsWith("http")?S.apiBase:location.origin+S.apiBase;
+ const cmd=`ssh root@${n.address||"<server-address>"} \\\n  "curl -fsSL https://example.invalid/pronet-node/install.sh | \\\n   PRONET_API=${apiOrigin} PRONET_NODE_ID=${n.id} \\\n   PRONET_NODE_KEY=${n.key} bash"`;
+ openModal(`<h3>${t("provisionTitle")}: ${esc(n.name)}</h3><p class="sheet-sub">${t("provisionSub")}</p>
+ <div class="alert amber">${icon("key","sm")}<span><b>${t("nodeKeyOnce")}</b>${S.mode==="demo"?" ("+t("sampleKey")+")":""}</span></div>
+ <div class="key-once" style="display:flex;gap:10px;align-items:center">
+  <span class="mono" style="flex:1;word-break:break-all">${esc(n.key)}</span>
+  <button class="btn glassbtn sm" data-action="copy" data-v="${esc(n.key)}">${icon("copy","sm")} ${t("copy")}</button></div>
+ <div class="field" style="margin-top:16px"><label>${icon("terminal","sm")} ${t("installCmd")}</label>
+  <div class="code-block">${esc(cmd)}</div></div>
+ <button class="btn glassbtn sm" data-action="copy" data-v="${esc(cmd)}">${icon("copy","sm")} ${t("copy")}</button>
+ <div class="field" style="margin-top:18px"><label>${t("provisionSteps")}</label>
+  <ul class="steps">${[t("step1"),t("step2"),t("step3"),t("step4")].map((s,i)=>`
+   <li><button class="step-check" data-action="step" aria-label="step ${i+1}">${icon("check")}</button>
+   <span class="step-txt">${esc(s)}</span></li>`).join("")}</ul></div>
+ <div class="sheet-actions"><button class="btn primary" data-action="close-modal">${t("done")}</button></div>`)}
+
+/* ================= usage ================= */
+function monthlyTotals(){const map=new Map();
+ S.data.daily.forEach(r=>{const d=new Date(r.day_start*1000);
+  const k=d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0");
+  const cur=map.get(k)||{key:k,ts:Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000,up:0,down:0};
+  cur.up+=r.upload_bytes||0;cur.down+=r.download_bytes||0;map.set(k,cur)});
+ return[...map.values()].sort((a,b)=>a.ts-b.ts).slice(-6)}
+function usageHtml(){const mode=S.ui.usageMode;
+ const rows=mode==="daily"?dailyTotals(30):monthlyTotals();
+ const perUser=new Map();
+ S.data.daily.forEach(r=>{const cur=perUser.get(r.user_id)||{up:0,down:0};
+  cur.up+=r.upload_bytes||0;cur.down+=r.download_bytes||0;perUser.set(r.user_id,cur)});
+ const userRows=[...perUser.entries()].sort((a,b)=>(b[1].up+b[1].down)-(a[1].up+a[1].down));
+ const nodeRows=S.data.nodes.map(n=>({n,bytes:S.data.nodeUsage[n.id]}))
+  .sort((a,b)=>(b.bytes||0)-(a.bytes||0));
+ const monthLbl=r=>new Intl.DateTimeFormat(S.lang==="fa"?"fa-IR":"en-GB",{month:"short",year:"2-digit"}).format(new Date(r.ts*1000));
+ return `<div class="card glass"><div class="card-head"><h3>${t("usageChart")}</h3>
+   <div class="seg">${[["daily","daily"],["monthly","monthly"]].map(([v,k])=>
+    `<button data-action="usage-mode" data-v="${v}" class="${mode===v?"on":""}">${t(k)}</button>`).join("")}</div></div>
+  ${barChart(rows,mode==="daily"?(r=>fmtDate(r.day_start)):(r=>monthLbl(r)))}</div>
+ <div class="grid half" style="margin-top:16px">
+  <div class="card glass"><div class="card-head"><h3>${t("perUser")}</h3><span class="tiny">${t("period")}: ${fmtNum(60)} ${t("day")}</span></div>
+   <div class="table-wrap"><table><thead><tr><th>${t("user")}</th><th>${t("download")}</th><th>${t("upload")}</th><th>${t("total")}</th></tr></thead>
+   <tbody>${userRows.length?userRows.map(([id,v])=>`<tr><td><b class="mono">${esc(id)}</b></td>
+     <td><span class="chip down">${fmtBytes(v.down)}</span></td><td><span class="chip up">${fmtBytes(v.up)}</span></td>
+     <td><b>${fmtBytes(v.up+v.down)}</b></td></tr>`).join("")
+    :`<tr><td colspan="4">${emptyState("chart",t("chartEmpty"),"")}</td></tr>`}</tbody></table></div></div>
+  <div class="card glass"><div class="card-head"><h3>${t("perNode")}</h3></div>
+   ${S.mode!=="demo"?`<div class="alert amber">${icon("alert","sm")}<span>${t("noNodeUsageApi")}</span></div>`:""}
+   <div class="table-wrap"><table><thead><tr><th>${t("nodes")}</th><th>${t("region")}</th><th>${t("total")}</th></tr></thead>
+   <tbody>${nodeRows.length?nodeRows.map(({n,bytes})=>`<tr>
+     <td><span class="health-dot ${nodeHealth(n)}" style="display:inline-block;margin-inline-end:7px"></span><b>${esc(n.name)}</b></td>
+     <td>${esc(n.region||"—")}</td><td><b>${bytes!=null?fmtBytes(bytes):"—"}</b></td></tr>`).join("")
+    :`<tr><td colspan="3">${emptyState("server",t("noNodes"),t("noNodesSub"))}</td></tr>`}</tbody></table></div></div>
+ </div>
+ <div class="card glass" style="margin-top:16px"><div class="card-head"><h3>${t("capAlerts")}</h3>
+  <span class="tiny">${t("capAlertsSub")}</span></div>${alertsHtml(20)}</div>`}
+/* ================= audit ================= */
+function auditHtml(){const q=S.ui.auditFilter.trim().toLowerCase();
+ const list=S.data.audit.filter(e=>!q||(e.action+" "+e.actor_id+" "+(e.target_id||"")).toLowerCase().includes(q));
+ return `<div class="toolbar"><div class="search-box">${icon("search","sm")}
+   <input class="input" id="audit-filter" placeholder="${t("auditFilter")}" value="${esc(S.ui.auditFilter)}"></div>
+  <span class="small muted">${fmtNum(list.length)}</span></div>
+ <div class="card glass" style="padding:10px 16px"><div class="table-wrap"><table>
+  <thead><tr><th>${t("action")}</th><th>${t("actor")}</th><th>${t("target")}</th><th>${t("time")}</th></tr></thead>
+  <tbody>${list.length?list.map(e=>`<tr>
+   <td><b class="mono">${esc(e.action)}</b>
+    ${e.details&&Object.keys(e.details).length?`<div class="tiny mono">${esc(JSON.stringify(e.details))}</div>`:""}</td>
+   <td>${icon(e.actor_type==="device"?"phone":"shield","sm")} <span class="mono">${esc(e.actor_id||"")}</span>
+    <div class="tiny">${esc(e.actor_type||"")}</div></td>
+   <td>${esc(e.target_type||"")} <span class="mono muted">${esc(e.target_id||"")}</span></td>
+   <td style="white-space:nowrap">${fmtDateTime(e.created_at)}<div class="tiny">${fmtAgo(e.created_at)}</div></td></tr>`).join("")
+   :`<tr><td colspan="4">${emptyState("list",t("noAudit"),t("noAuditSub"))}</td></tr>`}</tbody>
+ </table></div></div>`}
+/* ================= settings ================= */
+function settingsHtml(){const h=S.ui.health;
+ const rl=[[t("rlUser"),60],[t("rlDevice"),240],[t("rlNode"),600],[t("rlAdmin"),120]];
+ return `<div class="grid half">
+ <div class="card glass"><h3>${t("backendStatus")}</h3><p class="card-sub">${t("apiBase")}: <span class="mono">${esc(S.apiBase)}</span></p>
+  <div class="field"><label>${t("apiBase")}</label>
+   <input class="input mono" id="set-api" value="${esc(S.apiBase)}" dir="ltr" style="text-align:left"></div>
+  <div style="display:flex;gap:9px;flex-wrap:wrap">
+   <button class="btn glassbtn" data-action="save-api">${t("saveApi")}</button>
+   <button class="btn primary" data-action="health" ${h==="checking"?"disabled":""}>${icon("activity","sm")} ${h==="checking"?t("checking"):t("healthCheck")}</button></div>
+  ${h&&h!=="checking"?`<div class="alert ${h.ok?"":"red"}" style="margin-top:14px;${h.ok?"background:rgba(47,158,68,.13);color:var(--green)":""}">
+   ${icon(h.ok?"check":"x","sm")}<span>${h.ok
+     ?`${t("healthOk")} · ${t("service")}: <span class="mono">${esc(h.service||"")}</span> · ${t("version")}: <span class="mono">${esc(h.version||"")}</span>`
+     :t("unhealthy")+" — "+esc(h.error||"")}</span></div>`:""}
+ </div>
+ <div class="card glass"><h3>${t("adminAccount")}</h3><p class="card-sub">${t("mode")}: ${S.mode==="demo"?t("demoMode")+" ("+t("sampleData")+")":t("realMode")}</p>
+  <div class="list-row"><span class="muted" style="flex:1">${t("username")}</span><b class="mono">${esc(S.username||"—")}</b></div>
+  <div class="list-row"><span class="muted" style="flex:1">${t("sessionEnds")}</span><b>${S.sessionEnds?fmtDateTime(S.sessionEnds):"—"}</b></div>
+  <div class="list-row"><span class="muted" style="flex:1">${t("maxDevices")}</span><b>${fmtNum(5)}</b></div>
+  <div class="list-row"><span class="muted" style="flex:1">${t("sessionTtl")}</span><b>${fmtNum(12)} ${t("hours")}</b></div>
+  <button class="btn danger" data-action="logout" style="margin-top:14px">${icon("logout","sm")} ${t("logout")}</button>
+ </div>
+ <div class="card glass"><h3>${t("rateLimits")}</h3><p class="card-sub">${t("rateNote")}</p>
+  ${rl.map(([lbl,v])=>`<div class="list-row"><span style="flex:1">${lbl}</span>
+   <b>${fmtNum(v)}</b><span class="tiny">${t("perMinute")}</span></div>`).join("")}
+ </div>
+ <div class="card glass"><h3>${t("appearance")}</h3><p class="card-sub">${t("language")} · ${t("theme")}</p>
+  <div class="field"><label>${t("language")}</label>${langSeg()}</div>
+  <div class="field"><label>${t("theme")}</label>${themeSeg()}</div>
+  <h3 style="margin-top:20px">${t("exportData")}</h3><p class="card-sub">${t("exportSub")}</p>
+  <button class="btn glassbtn" data-action="export">${icon("download","sm")} ${t("exportBtn")}</button>
+ </div></div>`}
+function exportData(){const payload={exported_at:new Date().toISOString(),mode:S.mode,
+ sample:S.mode==="demo",users:S.data.users,
+ configs:S.data.configs.map(c=>Object.assign({},c,{share_link:maskLink(c.share_link)})),
+ nodes:S.data.nodes,daily_usage:S.data.daily,audit:S.data.audit};
+ const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+ a.download="pronet-panel-export.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+ toast(t("exported"))}
+
+/* ================= events ================= */
+function bindSection(sec){
+ const on=(id,ev,fn)=>{const el=document.getElementById(id);if(el)el.addEventListener(ev,fn)};
+ on("user-search","input",e=>{S.ui.userSearch=e.target.value;rerenderKeepFocus("user-search")});
+ on("config-search","input",e=>{S.ui.configSearch=e.target.value;rerenderKeepFocus("config-search")});
+ on("config-country","change",e=>{S.ui.configCountry=e.target.value;render()});
+ on("config-protocol","change",e=>{S.ui.configProtocol=e.target.value;render()});
+ on("audit-filter","input",e=>{S.ui.auditFilter=e.target.value;rerenderKeepFocus("audit-filter")});
+}
+function rerenderKeepFocus(id){const el=document.getElementById(id);const pos=el?el.selectionStart:null;
+ render();const n=document.getElementById(id);if(n){n.focus();if(pos!=null)try{n.setSelectionRange(pos,pos)}catch(e){}}}
+document.addEventListener("click",async e=>{
+ const el=e.target.closest("[data-action]");if(!el)return;
+ const a=el.dataset.action,v=el.dataset.v;
+ if(a==="overlay"&&e.target===el){closeModal();return}
+ switch(a){
+  case "close-modal":closeModal();break;
+  case "copy":copyText(v);break;
+  case "demo":loginError="";enterDemo();break;
+  case "lang":S.lang=v;store.set("lang",v);render();break;
+  case "theme":S.theme=v;store.set("theme",v);applyTheme();render();break;
+  case "nav":S.section=v;location.hash="#/"+v;render();window.scrollTo({top:0});break;
+  case "chart-days":S.ui.chartDays=parseInt(v,10);render();break;
+  case "usage-mode":S.ui.usageMode=v;render();break;
+  case "logout":S.mode=null;S.token=null;S.username=null;S.sessionEnds=null;loginError="";
+   try{sessionStorage.removeItem("pronet-panel-token");sessionStorage.removeItem("pronet-panel-user");
+       sessionStorage.removeItem("pronet-panel-exp")}catch(_){}
+   location.hash="";render();break;
+  case "refresh":
+   if(S.mode==="demo"){S.data=demoData();toast(t("refreshed")+" — "+t("sampleData"));render()}
+   else{try{await loadReal();toast(t("refreshed"))}catch(err){toast(t("loadFail"),"err")}}
+   break;
+  case "toggle-devices":
+   S.ui.expandedUser=S.ui.expandedUser===v?null:v;render();
+   if(S.ui.expandedUser)ensureDevices(v);break;
+  case "renew":renewDialog(findUser(v));break;
+  case "set-cap":capDialog(findUser(v));break;
+  case "revoke-user":{const u=findUser(v);
+   confirmDialog(t("revokeUserQ"),t("revokeUserSub"),t("revoke"),true,()=>
+    mutate(()=>api(`/admin/users/${encodeURIComponent(v)}/revoke`,{method:"POST",body:{}}),
+     ()=>{u.state="revoked";pushAudit("user.revoked","user",v)},t("done")));break}
+  case "activate-user":{const u=findUser(v);
+   confirmDialog(t("activateUserQ"),"",t("activate"),false,()=>
+    mutate(()=>api(`/admin/users/${encodeURIComponent(v)}/activate`,{method:"POST",body:{}}),
+     ()=>{u.state="active";pushAudit("user.activated","user",v)},t("done")));break}
+  case "revoke-device":{const uid=el.dataset.u;
+   confirmDialog(t("revokeDevice")+"?",v,t("revokeDevice"),true,()=>
+    mutate(()=>api(`/admin/devices/${encodeURIComponent(v)}/revoke`,{method:"POST",body:{}}),
+     ()=>{const d=(S.data.devices[uid]||[]).find(x=>x.device_id===v);
+       if(d)d.revoked_at=Math.floor(Date.now()/1000);pushAudit("device.revoked","device",v)},
+     t("deviceRevoked")));break}
+  case "rotate-device":{const uid=el.dataset.u;
+   if(S.mode==="demo"){const d=(S.data.devices[uid]||[]).find(x=>x.device_id===v);
+     if(d)d.token_rotated_at=Math.floor(Date.now()/1000);
+     pushAudit("device.token_rotated","device",v);
+     tokenDialog(t("rotateToken"),"sample-device-token-"+Math.random().toString(36).slice(2,16),true);render()}
+   else{try{const r=await api(`/admin/devices/${encodeURIComponent(v)}/rotate-token`,{method:"POST",body:{}});
+     tokenDialog(t("rotateToken"),r.device_token,false);loadReal().catch(()=>{})}
+    catch(err){toast(err.message||t("loadFail"),"err")}}
+   break}
+  case "add-config":configDialog(null);break;
+  case "edit-config":configDialog(S.data.configs.find(c=>c.id===v));break;
+  case "delete-config":{const c=S.data.configs.find(x=>x.id===v);
+   confirmDialog(t("deleteConfigQ"),t("deleteConfigSub")+" ("+(c?c.name:"")+")",t("delete"),true,()=>
+    mutate(()=>api(`/admin/configs/${encodeURIComponent(v)}`,{method:"DELETE"}),
+     ()=>{S.data.configs=S.data.configs.filter(x=>x.id!==v);
+       pushAudit("config.deleted","config",v,{name:c?c.name:""})},t("configDeleted")));break}
+  case "toggle-config":{const c=S.data.configs.find(x=>x.id===v);if(!c)break;
+   const body={name:c.name,protocol:c.protocol,share_link:c.share_link,country:c.country||null,
+     city:c.city||null,enabled:!c.enabled,sort_order:c.sort_order||0};
+   mutate(()=>api(`/admin/configs/${encodeURIComponent(v)}`,{method:"PUT",body}),
+    ()=>{c.enabled=!c.enabled;pushAudit("config.updated","config",v,{name:c.name,protocol:c.protocol,enabled:c.enabled})},
+    t("configSaved"));break}
+  case "add-node":addNodeDialog();break;
+  case "node-restart":case "node-update":
+   toast(t("noEndpoint")+(S.mode==="demo"?" ("+t("sampleData")+")":""),"warn");break;
+  case "step":{const li=el.closest("li");el.classList.toggle("done");li.classList.toggle("done");break}
+  case "save-api":{const inp=$("#set-api");S.apiBase=(inp.value.trim()||"/api/v1");
+   store.set("api",S.apiBase);toast(t("apiSaved"));render();break}
+  case "health":{S.ui.health="checking";render();
+   try{const r=await api("/health");S.ui.health={ok:true,service:r.service,version:r.version}}
+   catch(err){S.ui.health={ok:false,error:err.message}}
+   render();break}
+  case "export":exportData();break;
+ }});
+window.addEventListener("hashchange",()=>{if(!S.mode)return;
+ const s=location.hash.replace("#/","");if(SECTIONS.includes(s)&&s!==S.section){S.section=s;render()}});
+/* ================= init ================= */
+(function init(){applyLang();applyTheme();
+ const params=new URLSearchParams(location.search);
+ if(params.get("lang")==="en"||params.get("lang")==="fa"){S.lang=params.get("lang");store.set("lang",S.lang)}
+ if(["system","light","dark"].includes(params.get("theme"))){S.theme=params.get("theme");store.set("theme",S.theme)}
+ applyLang();applyTheme();
+ const hashSec=location.hash.replace("#/","");
+ if(SECTIONS.includes(hashSec))S.section=hashSec;
+ if(params.get("demo")==="1"){enterDemo();return}
+ try{const tok=sessionStorage.getItem("pronet-panel-token");
+  if(tok){S.mode="real";S.token=tok;S.username=sessionStorage.getItem("pronet-panel-user");
+   S.sessionEnds=parseInt(sessionStorage.getItem("pronet-panel-exp")||"",10)||null;
+   render();loadReal().catch(()=>{S.mode=null;S.token=null;loginError="unreachable";render()});
+   return}}catch(e){}
+ render()})();
+</script>
+</body>
+</html>
