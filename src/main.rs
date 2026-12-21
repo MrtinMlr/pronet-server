@@ -37,11 +37,35 @@ async fn main() {
             config.max_devices_per_user = n;
         }
     }
-    if let Ok(v) = std::env::var("RATE_LIMIT_PER_MINUTE") {
-        if let Ok(n) = v.parse() {
-            config.rate_limit_per_minute = n;
+    // Separate rate-limit buckets per surface. The legacy
+    // RATE_LIMIT_PER_MINUTE still works as the user-surface limit.
+    fn env_limit(var: &str, slot: &mut u32) {
+        if let Ok(v) = std::env::var(var) {
+            if let Ok(n) = v.parse() {
+                *slot = n;
+            }
         }
     }
+    env_limit(
+        "RATE_LIMIT_PER_MINUTE",
+        &mut config.rate_limit_user_per_minute,
+    );
+    env_limit(
+        "RATE_LIMIT_USER_PER_MINUTE",
+        &mut config.rate_limit_user_per_minute,
+    );
+    env_limit(
+        "RATE_LIMIT_DEVICE_PER_MINUTE",
+        &mut config.rate_limit_device_per_minute,
+    );
+    env_limit(
+        "RATE_LIMIT_NODE_PER_MINUTE",
+        &mut config.rate_limit_node_per_minute,
+    );
+    env_limit(
+        "RATE_LIMIT_ADMIN_PER_MINUTE",
+        &mut config.rate_limit_admin_per_minute,
+    );
 
     let app = build_app(pool, config);
     let addr: SocketAddr = bind.parse().expect("BIND_ADDR must be host:port");

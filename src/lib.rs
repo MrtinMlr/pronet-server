@@ -10,8 +10,14 @@
 //! - Config share links (which contain secrets) are only ever returned to
 //!   an authenticated device with an active, in-cap subscription, or to an
 //!   authenticated admin. Never in public responses, never in logs.
-//! - Usage comes from node counters, never from app reports, and node
-//!   reports are idempotent by `report_id`.
+//! - Usage comes from node counters, never from app reports. Nodes report
+//!   cumulative counters with an epoch + sequence; the backend diffs them
+//!   against stored counter state (reset/out-of-order/duplicate safe) and
+//!   keeps raw reports separate from the daily aggregation.
+//! - Revocations propagate to nodes through a cursor-based changes feed
+//!   (eventual consistency: nodes poll, offline nodes catch up).
+//! - Every admin mutation is written to an audit log (secret-free).
+//! - `device_id` alone never authenticates; only the device token does.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -43,7 +49,14 @@ pub const DEFAULT_DAILY_CAP: i64 = 1_073_741_824; // 1 GiB
 #[derive(Clone, Debug)]
 pub struct Config {
     pub max_devices_per_user: i64,
-    pub rate_limit_per_minute: u32,
+    /// Public/user surface (device registration), per IP per minute.
+    pub rate_limit_user_per_minute: u32,
+    /// Authenticated device surface (/me, /subscription, device self-service).
+    pub rate_limit_device_per_minute: u32,
+    /// Node surface (usage reports, heartbeat, changes polling).
+    pub rate_limit_node_per_minute: u32,
+    /// Admin surface (login + /admin/*).
+    pub rate_limit_admin_per_minute: u32,
     pub admin_session_ttl_secs: i64,
 }
 
@@ -51,7 +64,10 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             max_devices_per_user: 5,
-            rate_limit_per_minute: 120,
+            rate_limit_user_per_minute: 60,
+            rate_limit_device_per_minute: 240,
+            rate_limit_node_per_minute: 600,
+            rate_limit_admin_per_minute: 120,
             admin_session_ttl_secs: 12 * 3600,
         }
     }
@@ -65,7 +81,11 @@ pub struct AppState {
 }
 
 pub async fn connect_db(url: &str) -> Result<SqlitePool, sqlx::Error> {
-    let opts: SqliteConnectOptions = url.parse::<SqliteConnectOptions>()?.create_if_missing(true);
+    let opts: SqliteConnectOptions = url
+        .parse::<SqliteConnectOptions>()?
+        .create_if_missing(true)
+        .busy_timeout(std::time::Duration::from_secs(10))
+        .foreign_keys(true);
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
         .connect_with(opts)
@@ -109,10 +129,15 @@ pub fn build_app(pool: SqlitePool, config: Config) -> Router {
     let api = Router::new()
         .route("/health", get(health))
         .route("/devices/register", post(register_device))
+        .route("/devices/{id}", get(device_self))
+        .route("/devices/{id}/rotate-token", post(device_rotate_token))
+        .route("/devices/{id}/revoke", post(device_revoke_self))
         .route("/me", get(me))
         .route("/subscription", get(subscription))
         .route("/nodes/{id}/usage", post(node_usage))
         .route("/nodes/{id}/heartbeat", post(node_heartbeat))
+        .route("/nodes/{id}/changes", get(node_changes))
+        .route("/nodes/{id}/revocations", get(node_changes))
         .route("/admin/login", post(admin_login))
         .route(
             "/admin/configs",
@@ -131,7 +156,14 @@ pub fn build_app(pool: SqlitePool, config: Config) -> Router {
             "/admin/nodes",
             get(admin_list_nodes).post(admin_create_node),
         )
-        .route("/admin/usage", get(admin_usage));
+        .route("/admin/users/{id}/devices", get(admin_list_user_devices))
+        .route("/admin/devices/{id}/revoke", post(admin_revoke_device))
+        .route(
+            "/admin/devices/{id}/rotate-token",
+            post(admin_rotate_device_token),
+        )
+        .route("/admin/usage", get(admin_usage))
+        .route("/admin/audit-log", get(admin_audit_log));
     Router::new()
         .nest("/api/v1", api)
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit))
@@ -217,18 +249,19 @@ async fn auth_device(state: &AppState, headers: &HeaderMap) -> ApiResult<DeviceA
             "device token required",
         )
     })?;
-    let row = sqlx::query("SELECT id, user_id FROM devices WHERE token_hash = ?")
-        .bind(hash_token(&token))
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            err(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                "invalid device token",
-            )
-        })?;
+    let row =
+        sqlx::query("SELECT id, user_id FROM devices WHERE token_hash = ? AND revoked_at IS NULL")
+            .bind(hash_token(&token))
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| {
+                err(
+                    StatusCode::UNAUTHORIZED,
+                    "unauthorized",
+                    "invalid device token",
+                )
+            })?;
     let auth = DeviceAuth {
         device_id: row.get("id"),
         user_id: row.get("user_id"),
@@ -241,7 +274,13 @@ async fn auth_device(state: &AppState, headers: &HeaderMap) -> ApiResult<DeviceA
     Ok(auth)
 }
 
-async fn auth_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<String> {
+struct AdminAuth {
+    #[allow(dead_code)] // kept for future per-admin authorization
+    id: String,
+    username: String,
+}
+
+async fn auth_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<AdminAuth> {
     let token = bearer(headers).ok_or_else(|| {
         err(
             StatusCode::UNAUTHORIZED,
@@ -249,18 +288,21 @@ async fn auth_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<String> 
             "admin token required",
         )
     })?;
-    let row = sqlx::query("SELECT admin_id, expires_at FROM admin_sessions WHERE token_hash = ?")
-        .bind(hash_token(&token))
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            err(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                "invalid admin token",
-            )
-        })?;
+    let row = sqlx::query(
+        "SELECT s.admin_id AS admin_id, s.expires_at AS expires_at, a.username AS username \
+         FROM admin_sessions s JOIN admins a ON a.id = s.admin_id WHERE s.token_hash = ?",
+    )
+    .bind(hash_token(&token))
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(db_err)?
+    .ok_or_else(|| {
+        err(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "invalid admin token",
+        )
+    })?;
     if row.get::<i64, _>("expires_at") <= now() {
         return Err(err(
             StatusCode::UNAUTHORIZED,
@@ -268,7 +310,10 @@ async fn auth_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<String> 
             "admin session expired",
         ));
     }
-    Ok(row.get("admin_id"))
+    Ok(AdminAuth {
+        id: row.get("admin_id"),
+        username: row.get("username"),
+    })
 }
 
 async fn auth_node(state: &AppState, headers: &HeaderMap, node_id: &str) -> ApiResult<()> {
@@ -304,18 +349,16 @@ async fn auth_node(state: &AppState, headers: &HeaderMap, node_id: &str) -> ApiR
 }
 
 async fn usage_today(pool: &SqlitePool, user_id: &str) -> ApiResult<i64> {
-    let start = day_start(now());
     let row = sqlx::query(
-        "SELECT COALESCE(SUM(upload_bytes + download_bytes), 0) AS total \
-         FROM usage_reports WHERE user_id = ? AND period_end >= ? AND period_end < ?",
+        "SELECT COALESCE(upload_bytes + download_bytes, 0) AS total \
+         FROM daily_usage WHERE user_id = ? AND day_start = ?",
     )
     .bind(user_id)
-    .bind(start)
-    .bind(start + 86_400)
-    .fetch_one(pool)
+    .bind(day_start(now()))
+    .fetch_optional(pool)
     .await
     .map_err(db_err)?;
-    Ok(row.get("total"))
+    Ok(row.map(|r| r.get("total")).unwrap_or(0))
 }
 
 struct UserRow {
@@ -323,12 +366,15 @@ struct UserRow {
     status: String,
     daily_cap_bytes: i64,
     expires_at: Option<i64>,
+    subscription_starts_at: Option<i64>,
+    subscription_ends_at: Option<i64>,
     created_at: i64,
 }
 
 async fn get_user(pool: &SqlitePool, id: &str) -> ApiResult<UserRow> {
     let row = sqlx::query(
-        "SELECT id, status, daily_cap_bytes, expires_at, created_at FROM users WHERE id = ?",
+        "SELECT id, status, daily_cap_bytes, expires_at, subscription_starts_at, \
+         subscription_ends_at, created_at FROM users WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -340,44 +386,162 @@ async fn get_user(pool: &SqlitePool, id: &str) -> ApiResult<UserRow> {
         status: row.get("status"),
         daily_cap_bytes: row.get("daily_cap_bytes"),
         expires_at: row.get("expires_at"),
+        subscription_starts_at: row.get("subscription_starts_at"),
+        subscription_ends_at: row.get("subscription_ends_at"),
+        created_at: row.get("created_at"),
+    })
+}
+
+async fn get_user_tx(tx: &mut Tx<'_>, id: &str) -> ApiResult<UserRow> {
+    let row = sqlx::query(
+        "SELECT id, status, daily_cap_bytes, expires_at, subscription_starts_at, \
+         subscription_ends_at, created_at FROM users WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db_err)?
+    .ok_or_else(|| err(StatusCode::NOT_FOUND, "user_not_found", "user not found"))?;
+    Ok(UserRow {
+        id: row.get("id"),
+        status: row.get("status"),
+        daily_cap_bytes: row.get("daily_cap_bytes"),
+        expires_at: row.get("expires_at"),
+        subscription_starts_at: row.get("subscription_starts_at"),
+        subscription_ends_at: row.get("subscription_ends_at"),
         created_at: row.get("created_at"),
     })
 }
 
 fn subscription_state(user: &UserRow) -> &'static str {
+    let ends = user.subscription_ends_at.or(user.expires_at);
     if user.status == "revoked" {
         "revoked"
-    } else if user.expires_at.map(|e| e <= now()).unwrap_or(false) {
+    } else if ends.map(|e| e <= now()).unwrap_or(false) {
         "expired"
     } else {
         "active"
     }
 }
 
+/// Secret-free snapshot nodes need to enforce a subscription change.
+fn user_change_payload(user: &UserRow) -> Value {
+    json!({
+        "user_id": user.id,
+        "state": subscription_state(user),
+        "daily_cap_bytes": user.daily_cap_bytes,
+        "subscription_starts_at": user.subscription_starts_at,
+        "subscription_ends_at": user.subscription_ends_at.or(user.expires_at),
+    })
+}
+
+// ---------- audit log + changes feed (transactional helpers) ----------
+
+type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
+
+/// Append to the admin audit log inside an existing transaction, so the
+/// mutation and its audit row commit or roll back together.
+/// `details` must never contain tokens, keys, passwords or share links.
+async fn audit_tx(
+    tx: &mut Tx<'_>,
+    actor_type: &str,
+    actor_id: &str,
+    action: &str,
+    target_type: &str,
+    target_id: Option<&str>,
+    details: Value,
+) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO admin_audit_log \
+         (actor_type, actor_id, action, target_type, target_id, details, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(actor_type)
+    .bind(actor_id)
+    .bind(action)
+    .bind(target_type)
+    .bind(target_id)
+    .bind(details.to_string())
+    .bind(now())
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// Append a node-visible change inside an existing transaction; returns the
+/// monotonic change id (the cursor nodes poll with).
+async fn change_tx(
+    tx: &mut Tx<'_>,
+    kind: &str,
+    user_id: Option<&str>,
+    device_id: Option<&str>,
+    payload: Value,
+) -> ApiResult<i64> {
+    let result = sqlx::query(
+        "INSERT INTO changes (kind, user_id, device_id, payload, created_at) \
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(kind)
+    .bind(user_id)
+    .bind(device_id)
+    .bind(payload.to_string())
+    .bind(now())
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    Ok(result.last_insert_rowid())
+}
+
 // ---------- rate limiting ----------
 
 async fn rate_limit(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    // Only throttle public/auth surfaces; node usage reports are already
-    // authenticated by node key and may legitimately burst after downtime.
+    // Separate buckets per surface, so a burst on one (e.g. node usage
+    // backfill after downtime) never starves another (e.g. admin login).
+    // Limits are per identity per minute and env-configurable (see Config).
     let path = req.uri().path().to_string();
-    let throttled = path.ends_with("/devices/register")
-        || path.ends_with("/admin/login")
-        || path.ends_with("/subscription");
-    if throttled {
-        let ip = req
-            .extensions()
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip().to_string())
-            .unwrap_or_else(|| "unknown".to_string());
-        let key = format!("{ip}:{path}");
-        let minute = now() / 60;
+    let (bucket, limit) = if path.contains("/admin/") {
+        ("admin", state.config.rate_limit_admin_per_minute)
+    } else if path.contains("/nodes/") {
+        ("node", state.config.rate_limit_node_per_minute)
+    } else if path.ends_with("/devices/register") {
+        ("user", state.config.rate_limit_user_per_minute)
+    } else if path.ends_with("/health") {
+        return next.run(req).await;
+    } else {
+        ("device", state.config.rate_limit_device_per_minute)
+    };
+    let ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    // Authenticated callers get their own counter (hashed, never stored raw),
+    // so devices behind one NAT do not throttle each other.
+    let credential = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .or_else(|| req.headers().get("x-node-key"))
+        .and_then(|v| v.to_str().ok())
+        .map(|v| hash_token(v)[..16].to_string());
+    let identity = match credential {
+        Some(c) => format!("{ip}:{c}"),
+        None => ip,
+    };
+    let key = format!("{bucket}:{identity}");
+    let minute = now() / 60;
+    {
         let mut map = state.rate.lock().unwrap();
+        // Opportunistic cleanup so the map cannot grow without bound.
+        if map.len() > 10_000 {
+            map.retain(|_, (m, _)| *m == minute);
+        }
         let entry = map.entry(key).or_insert((minute, 0));
         if entry.0 != minute {
             *entry = (minute, 0);
         }
         entry.1 += 1;
-        if entry.1 > state.config.rate_limit_per_minute {
+        if entry.1 > limit {
             return err(
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",
@@ -428,11 +592,13 @@ async fn register_device(
     } else {
         let id = new_id("usr");
         sqlx::query(
-            "INSERT INTO users (id, status, daily_cap_bytes, expires_at, created_at) \
-             VALUES (?, 'active', ?, NULL, ?)",
+            "INSERT INTO users (id, status, daily_cap_bytes, expires_at, \
+             subscription_starts_at, subscription_ends_at, created_at) \
+             VALUES (?, 'active', ?, NULL, ?, NULL, ?)",
         )
         .bind(&id)
         .bind(DEFAULT_DAILY_CAP)
+        .bind(now())
         .bind(now())
         .execute(&state.pool)
         .await
@@ -476,6 +642,8 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json
         "device_id": auth.device_id,
         "subscription": {
             "state": subscription_state(&user),
+            "subscription_starts_at": user.subscription_starts_at,
+            "subscription_ends_at": user.subscription_ends_at.or(user.expires_at),
             "expires_at": user.expires_at,
             "daily_cap_bytes": user.daily_cap_bytes,
             "used_today_bytes": used,
@@ -550,6 +718,8 @@ async fn subscription(
             "configs": configs,
             "used_today_bytes": used,
             "daily_cap_bytes": user.daily_cap_bytes,
+            "subscription_starts_at": user.subscription_starts_at,
+            "subscription_ends_at": user.subscription_ends_at.or(user.expires_at),
             "expires_at": user.expires_at,
         }))
         .into_response());
@@ -580,6 +750,186 @@ async fn subscription(
         .into_response())
 }
 
+/// A device may only read/act on itself. The path id must match the device
+/// the presented token belongs to; `device_id` alone never authenticates.
+fn require_own_device(auth: &DeviceAuth, id: &str) -> ApiResult<()> {
+    if auth.device_id != id {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "device_isolation",
+            "a device token can only access its own device",
+        ));
+    }
+    Ok(())
+}
+
+async fn device_self(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let auth = auth_device(&state, &headers).await?;
+    require_own_device(&auth, &id)?;
+    let row = sqlx::query(
+        "SELECT id, user_id, name, platform, created_at, last_seen_at, revoked_at, \
+         token_rotated_at FROM devices WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(db_err)?;
+    Ok(Json(json!({
+        "device_id": row.get::<String, _>("id"),
+        "user_id": row.get::<String, _>("user_id"),
+        "name": row.get::<Option<String>, _>("name"),
+        "platform": row.get::<Option<String>, _>("platform"),
+        "created_at": row.get::<i64, _>("created_at"),
+        "last_seen_at": row.get::<Option<i64>, _>("last_seen_at"),
+        "revoked_at": row.get::<Option<i64>, _>("revoked_at"),
+        "token_rotated_at": row.get::<Option<i64>, _>("token_rotated_at"),
+    })))
+}
+
+/// Shared rotation: replace the token hash (old token dies immediately),
+/// record the change for nodes and audit it, all in one transaction.
+async fn rotate_device_token(
+    state: &AppState,
+    device_id: &str,
+    actor_type: &str,
+    actor_id: &str,
+) -> ApiResult<String> {
+    let row = sqlx::query("SELECT user_id, revoked_at FROM devices WHERE id = ?")
+        .bind(device_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| {
+            err(
+                StatusCode::NOT_FOUND,
+                "device_not_found",
+                "device not found",
+            )
+        })?;
+    if row.get::<Option<i64>, _>("revoked_at").is_some() {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "device_revoked",
+            "device is revoked",
+        ));
+    }
+    let user_id: String = row.get("user_id");
+    let token = format!("pnd_{}", random_hex(32));
+    let mut tx = state.pool.begin().await.map_err(db_err)?;
+    sqlx::query(
+        "UPDATE devices SET token_hash = ?, token_rotated_at = ? WHERE id = ? AND revoked_at IS NULL",
+    )
+    .bind(hash_token(&token))
+    .bind(now())
+    .bind(device_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    change_tx(
+        &mut tx,
+        "device_token_rotated",
+        Some(&user_id),
+        Some(device_id),
+        json!({ "user_id": user_id, "device_id": device_id }),
+    )
+    .await?;
+    audit_tx(
+        &mut tx,
+        actor_type,
+        actor_id,
+        "device_token_rotated",
+        "device",
+        Some(device_id),
+        json!({ "user_id": user_id }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(token)
+}
+
+/// Shared revocation: mark revoked AND replace the token hash with a random
+/// one, so the old token can never authenticate again. One transaction with
+/// the changes-feed entry and the audit row.
+async fn revoke_device(
+    state: &AppState,
+    device_id: &str,
+    actor_type: &str,
+    actor_id: &str,
+) -> ApiResult<i64> {
+    let row = sqlx::query("SELECT user_id FROM devices WHERE id = ?")
+        .bind(device_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| {
+            err(
+                StatusCode::NOT_FOUND,
+                "device_not_found",
+                "device not found",
+            )
+        })?;
+    let user_id: String = row.get("user_id");
+    let mut tx = state.pool.begin().await.map_err(db_err)?;
+    sqlx::query(
+        "UPDATE devices SET revoked_at = COALESCE(revoked_at, ?), token_hash = ? WHERE id = ?",
+    )
+    .bind(now())
+    .bind(hash_token(&random_hex(32)))
+    .bind(device_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let change_id = change_tx(
+        &mut tx,
+        "device_revoked",
+        Some(&user_id),
+        Some(device_id),
+        json!({ "user_id": user_id, "device_id": device_id, "revoked": true }),
+    )
+    .await?;
+    audit_tx(
+        &mut tx,
+        actor_type,
+        actor_id,
+        "device_revoked",
+        "device",
+        Some(device_id),
+        json!({ "user_id": user_id }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(change_id)
+}
+
+/// Self-service rotation with the current token. The old token stops
+/// working as soon as this returns; the new one is shown exactly once.
+async fn device_rotate_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let auth = auth_device(&state, &headers).await?;
+    require_own_device(&auth, &id)?;
+    let token = rotate_device_token(&state, &id, "device", &id).await?;
+    Ok(Json(json!({ "device_id": id, "device_token": token })))
+}
+
+/// Self-service revocation (e.g. "log out this device everywhere").
+async fn device_revoke_self(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let auth = auth_device(&state, &headers).await?;
+    require_own_device(&auth, &id)?;
+    let change_id = revoke_device(&state, &id, "device", &id).await?;
+    Ok(Json(json!({ "ok": true, "change_id": change_id })))
+}
+
 // ---------- node endpoints ----------
 
 #[derive(Deserialize)]
@@ -587,14 +937,43 @@ struct UsageReport {
     report_id: String,
     user_id: String,
     device_id: Option<String>,
-    upload_bytes: i64,
-    download_bytes: i64,
+    /// Increases on every node restart (e.g. boot timestamp or a persistent
+    /// boot counter). A new epoch means counters restarted from zero.
+    counter_epoch: i64,
+    /// Monotonic within one epoch.
+    counter_sequence: i64,
+    cumulative_uplink_bytes: i64,
+    cumulative_downlink_bytes: i64,
     period_end: i64,
 }
 
-/// Idempotent usage intake from a VPN node. Retrying the same `report_id`
-/// returns `duplicate: true` and does not double-count. Backfill after node
-/// downtime is accepted: `period_end` may be in the past.
+fn counter_delta(cumulative: i64, previous: i64) -> i64 {
+    if cumulative >= previous {
+        cumulative - previous
+    } else {
+        // Counter went backwards inside one epoch (unexpected reset):
+        // count what the counter currently shows rather than going negative.
+        cumulative
+    }
+}
+
+/// Counter-based usage intake from a VPN node.
+///
+/// The node reports *cumulative* counters; the backend computes the delta
+/// against the stored counter state for (node, user), all in one
+/// transaction (`BEGIN IMMEDIATE`, so concurrent reports serialize and cap
+/// accounting stays consistent):
+/// - same `report_id` again -> `duplicate: true`, counted once;
+/// - older epoch -> stale, stored raw, acknowledged, no delta;
+/// - newer epoch (node restart) -> counters restarted from zero,
+///   delta = the new cumulative values;
+/// - same epoch, sequence <= last seen -> out-of-order, stored raw,
+///   acknowledged, no delta;
+/// - otherwise delta = cumulative - previous cumulative.
+///
+/// Raw reports land in `raw_counter_reports`; accepted deltas update
+/// `counter_state`, the `daily_usage` aggregation and the delta ledger
+/// (`usage_reports`) atomically.
 async fn node_usage(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -602,37 +981,274 @@ async fn node_usage(
     Json(body): Json<UsageReport>,
 ) -> ApiResult<Json<Value>> {
     auth_node(&state, &headers, &node_id).await?;
-    if body.upload_bytes < 0 || body.download_bytes < 0 {
+    if body.counter_epoch < 0
+        || body.counter_sequence < 0
+        || body.cumulative_uplink_bytes < 0
+        || body.cumulative_downlink_bytes < 0
+    {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "invalid_usage",
-            "byte counts must be >= 0",
+            "epoch, sequence and cumulative byte counts must be >= 0",
         ));
     }
+
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(db_err)?;
+
     // User must exist; unknown users are rejected so accounting never
     // silently attaches traffic to nobody.
-    get_user(&state.pool, &body.user_id).await?;
+    let user_exists: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE id = ?")
+        .bind(&body.user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    if user_exists.is_none() {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "user_not_found",
+            "user not found",
+        ));
+    }
+    if let Some(device_id) = &body.device_id {
+        let owner: Option<String> = sqlx::query_scalar("SELECT user_id FROM devices WHERE id = ?")
+            .bind(device_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        if owner.as_deref() != Some(body.user_id.as_str()) {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "device_mismatch",
+                "device does not belong to this user",
+            ));
+        }
+    }
 
-    let result = sqlx::query(
-        "INSERT OR IGNORE INTO usage_reports \
-         (report_id, node_id, user_id, device_id, upload_bytes, download_bytes, period_end, received_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    // Idempotent retry: same report_id is acknowledged, never re-counted.
+    let already: Option<String> =
+        sqlx::query_scalar("SELECT report_id FROM raw_counter_reports WHERE report_id = ?")
+            .bind(&body.report_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    if already.is_some() {
+        tx.commit().await.map_err(db_err)?;
+        return Ok(Json(json!({
+            "accepted": true,
+            "duplicate": true,
+            "applied": false,
+            "reason": "duplicate",
+            "delta_uplink_bytes": 0,
+            "delta_downlink_bytes": 0,
+        })));
+    }
+
+    let prev = sqlx::query(
+        "SELECT counter_epoch, counter_sequence, cumulative_uplink_bytes, \
+         cumulative_downlink_bytes FROM counter_state WHERE node_id = ? AND user_id = ?",
+    )
+    .bind(&node_id)
+    .bind(&body.user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?;
+
+    let (applied, reason, delta_up, delta_down) = match &prev {
+        None => (
+            true,
+            "applied",
+            body.cumulative_uplink_bytes,
+            body.cumulative_downlink_bytes,
+        ),
+        Some(row) => {
+            let epoch: i64 = row.get("counter_epoch");
+            let sequence: i64 = row.get("counter_sequence");
+            if body.counter_epoch < epoch {
+                (false, "stale_epoch", 0, 0)
+            } else if body.counter_epoch > epoch {
+                // Node restart: counters restarted from zero.
+                (
+                    true,
+                    "applied",
+                    body.cumulative_uplink_bytes,
+                    body.cumulative_downlink_bytes,
+                )
+            } else if body.counter_sequence <= sequence {
+                (false, "out_of_order", 0, 0)
+            } else {
+                (
+                    true,
+                    "applied",
+                    counter_delta(
+                        body.cumulative_uplink_bytes,
+                        row.get("cumulative_uplink_bytes"),
+                    ),
+                    counter_delta(
+                        body.cumulative_downlink_bytes,
+                        row.get("cumulative_downlink_bytes"),
+                    ),
+                )
+            }
+        }
+    };
+
+    sqlx::query(
+        "INSERT INTO raw_counter_reports \
+         (report_id, node_id, user_id, device_id, counter_epoch, counter_sequence, \
+          cumulative_uplink_bytes, cumulative_downlink_bytes, delta_uplink_bytes, \
+          delta_downlink_bytes, applied, reason, period_end, received_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&body.report_id)
     .bind(&node_id)
     .bind(&body.user_id)
     .bind(&body.device_id)
-    .bind(body.upload_bytes)
-    .bind(body.download_bytes)
+    .bind(body.counter_epoch)
+    .bind(body.counter_sequence)
+    .bind(body.cumulative_uplink_bytes)
+    .bind(body.cumulative_downlink_bytes)
+    .bind(delta_up)
+    .bind(delta_down)
+    .bind(applied as i64)
+    .bind(reason)
     .bind(body.period_end)
     .bind(now())
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await
     .map_err(db_err)?;
 
+    if applied {
+        sqlx::query(
+            "INSERT INTO counter_state \
+             (node_id, user_id, device_id, counter_epoch, counter_sequence, \
+              cumulative_uplink_bytes, cumulative_downlink_bytes, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT(node_id, user_id) DO UPDATE SET \
+              device_id = excluded.device_id, \
+              counter_epoch = excluded.counter_epoch, \
+              counter_sequence = excluded.counter_sequence, \
+              cumulative_uplink_bytes = excluded.cumulative_uplink_bytes, \
+              cumulative_downlink_bytes = excluded.cumulative_downlink_bytes, \
+              updated_at = excluded.updated_at",
+        )
+        .bind(&node_id)
+        .bind(&body.user_id)
+        .bind(&body.device_id)
+        .bind(body.counter_epoch)
+        .bind(body.counter_sequence)
+        .bind(body.cumulative_uplink_bytes)
+        .bind(body.cumulative_downlink_bytes)
+        .bind(now())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+
+        // Daily aggregation (separate from raw reports), attributed to the
+        // UTC day the traffic period ended.
+        sqlx::query(
+            "INSERT INTO daily_usage (user_id, day_start, upload_bytes, download_bytes, updated_at) \
+             VALUES (?, ?, ?, ?, ?) \
+             ON CONFLICT(user_id, day_start) DO UPDATE SET \
+              upload_bytes = upload_bytes + excluded.upload_bytes, \
+              download_bytes = download_bytes + excluded.download_bytes, \
+              updated_at = excluded.updated_at",
+        )
+        .bind(&body.user_id)
+        .bind(day_start(body.period_end))
+        .bind(delta_up)
+        .bind(delta_down)
+        .bind(now())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+
+        // Delta ledger (v1 table), one row per accepted report.
+        sqlx::query(
+            "INSERT INTO usage_reports \
+             (report_id, node_id, user_id, device_id, upload_bytes, download_bytes, period_end, received_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&body.report_id)
+        .bind(&node_id)
+        .bind(&body.user_id)
+        .bind(&body.device_id)
+        .bind(delta_up)
+        .bind(delta_down)
+        .bind(body.period_end)
+        .bind(now())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+
+    tx.commit().await.map_err(db_err)?;
     Ok(Json(json!({
         "accepted": true,
-        "duplicate": result.rows_affected() == 0,
+        "duplicate": false,
+        "applied": applied,
+        "reason": reason,
+        "delta_uplink_bytes": delta_up,
+        "delta_downlink_bytes": delta_down,
+    })))
+}
+
+#[derive(Deserialize)]
+struct ChangesQuery {
+    cursor: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// Revocation/subscription change feed for nodes.
+///
+/// Nodes poll with the last change id they applied (`?cursor=<id>`, start
+/// at 0) and apply returned changes in order, then store `next_cursor`.
+/// Propagation is eventually consistent: a change is visible on the node's
+/// next poll (recommended every 30-60 s), and a node that was offline
+/// catches up from its stored cursor on reconnect. Payloads contain no
+/// tokens, keys or config share links.
+async fn node_changes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(node_id): Path<String>,
+    Query(q): Query<ChangesQuery>,
+) -> ApiResult<Json<Value>> {
+    auth_node(&state, &headers, &node_id).await?;
+    let cursor = q.cursor.unwrap_or(0).max(0);
+    let limit = q.limit.unwrap_or(100).clamp(1, 500);
+    let rows = sqlx::query(
+        "SELECT id, kind, user_id, device_id, payload, created_at FROM changes \
+         WHERE id > ? ORDER BY id ASC LIMIT ?",
+    )
+    .bind(cursor)
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let mut next_cursor = cursor;
+    let changes: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let id: i64 = r.get("id");
+            next_cursor = id;
+            json!({
+                "id": id,
+                "kind": r.get::<String, _>("kind"),
+                "user_id": r.get::<Option<String>, _>("user_id"),
+                "device_id": r.get::<Option<String>, _>("device_id"),
+                "payload": serde_json::from_str::<Value>(&r.get::<String, _>("payload"))
+                    .unwrap_or(Value::Null),
+                "created_at": r.get::<i64, _>("created_at"),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "changes": changes,
+        "next_cursor": next_cursor,
+        "server_time": now(),
     })))
 }
 
@@ -688,6 +1304,16 @@ async fn admin_login(
     .execute(&state.pool)
     .await
     .map_err(db_err)?;
+    let _ = sqlx::query(
+        "INSERT INTO admin_audit_log \
+         (actor_type, actor_id, action, target_type, target_id, details, created_at) \
+         VALUES ('admin', ?, 'admin_login', 'admin', ?, '{}', ?)",
+    )
+    .bind(&body.username)
+    .bind(row.get::<String, _>("id"))
+    .bind(now())
+    .execute(&state.pool)
+    .await;
     Ok(Json(json!({ "admin_token": token, "expires_at": expires })))
 }
 
@@ -764,9 +1390,10 @@ async fn admin_create_config(
     headers: HeaderMap,
     Json(input): Json<ConfigInput>,
 ) -> ApiResult<impl IntoResponse> {
-    auth_admin(&state, &headers).await?;
+    let admin = auth_admin(&state, &headers).await?;
     validate_config(&input)?;
     let id = new_id("cfg");
+    let mut tx = state.pool.begin().await.map_err(db_err)?;
     sqlx::query(
         "INSERT INTO configs (id, name, protocol, share_link, country, city, enabled, sort_order, created_at, updated_at) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -781,9 +1408,20 @@ async fn admin_create_config(
     .bind(input.sort_order.unwrap_or(0))
     .bind(now())
     .bind(now())
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await
     .map_err(db_err)?;
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "config_created",
+        "config",
+        Some(&id),
+        json!({ "name": input.name, "protocol": input.protocol }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
 }
 
@@ -793,8 +1431,9 @@ async fn admin_update_config(
     Path(id): Path<String>,
     Json(input): Json<ConfigInput>,
 ) -> ApiResult<Json<Value>> {
-    auth_admin(&state, &headers).await?;
+    let admin = auth_admin(&state, &headers).await?;
     validate_config(&input)?;
+    let mut tx = state.pool.begin().await.map_err(db_err)?;
     let result = sqlx::query(
         "UPDATE configs SET name = ?, protocol = ?, share_link = ?, country = ?, city = ?, \
          enabled = ?, sort_order = ?, updated_at = ? WHERE id = ?",
@@ -808,7 +1447,7 @@ async fn admin_update_config(
     .bind(input.sort_order.unwrap_or(0))
     .bind(now())
     .bind(&id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await
     .map_err(db_err)?;
     if result.rows_affected() == 0 {
@@ -818,6 +1457,17 @@ async fn admin_update_config(
             "config not found",
         ));
     }
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "config_updated",
+        "config",
+        Some(&id),
+        json!({ "name": input.name, "protocol": input.protocol, "enabled": input.enabled.unwrap_or(true) }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -826,10 +1476,11 @@ async fn admin_delete_config(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    auth_admin(&state, &headers).await?;
+    let admin = auth_admin(&state, &headers).await?;
+    let mut tx = state.pool.begin().await.map_err(db_err)?;
     let result = sqlx::query("DELETE FROM configs WHERE id = ?")
         .bind(&id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await
         .map_err(db_err)?;
     if result.rows_affected() == 0 {
@@ -839,6 +1490,17 @@ async fn admin_delete_config(
             "config not found",
         ));
     }
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "config_deleted",
+        "config",
+        Some(&id),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -848,7 +1510,8 @@ async fn admin_list_users(
 ) -> ApiResult<Json<Value>> {
     auth_admin(&state, &headers).await?;
     let rows = sqlx::query(
-        "SELECT u.id, u.status, u.daily_cap_bytes, u.expires_at, u.created_at, \
+        "SELECT u.id, u.status, u.daily_cap_bytes, u.expires_at, \
+         u.subscription_starts_at, u.subscription_ends_at, u.created_at, \
          (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS device_count \
          FROM users u ORDER BY u.created_at",
     )
@@ -862,6 +1525,8 @@ async fn admin_list_users(
             status: r.get("status"),
             daily_cap_bytes: r.get("daily_cap_bytes"),
             expires_at: r.get("expires_at"),
+            subscription_starts_at: r.get("subscription_starts_at"),
+            subscription_ends_at: r.get("subscription_ends_at"),
             created_at: r.get("created_at"),
         };
         users.push(json!({
@@ -869,6 +1534,8 @@ async fn admin_list_users(
             "state": subscription_state(&user),
             "daily_cap_bytes": user.daily_cap_bytes,
             "used_today_bytes": usage_today(&state.pool, &user.id).await?,
+            "subscription_starts_at": user.subscription_starts_at,
+            "subscription_ends_at": user.subscription_ends_at.or(user.expires_at),
             "expires_at": user.expires_at,
             "device_count": r.get::<i64, _>("device_count"),
             "created_at": user.created_at,
@@ -880,15 +1547,21 @@ async fn admin_list_users(
 #[derive(Deserialize)]
 struct RenewInput {
     days: i64,
+    /// Optional new daily cap, applied atomically with the renewal.
+    daily_cap_bytes: Option<i64>,
 }
 
+/// Renew is one transaction: status, explicit start/end dates, optional cap,
+/// the node-visible change and the audit row commit together or not at all.
+/// Extending a still-active subscription keeps its original start date and
+/// extends the end; renewing a revoked/expired one starts a new window now.
 async fn admin_renew_user(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<RenewInput>,
 ) -> ApiResult<Json<Value>> {
-    auth_admin(&state, &headers).await?;
+    let admin = auth_admin(&state, &headers).await?;
     if input.days <= 0 || input.days > 3650 {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -896,31 +1569,151 @@ async fn admin_renew_user(
             "days must be 1..=3650",
         ));
     }
-    let user = get_user(&state.pool, &id).await?;
-    let base = user.expires_at.filter(|e| *e > now()).unwrap_or_else(now);
-    let expires = base + input.days * 86_400;
-    sqlx::query("UPDATE users SET expires_at = ?, status = 'active' WHERE id = ?")
-        .bind(expires)
-        .bind(&id)
-        .execute(&state.pool)
+    if input.daily_cap_bytes.map(|c| c < 0).unwrap_or(false) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "invalid_cap",
+            "cap must be >= 0",
+        ));
+    }
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(db_err)?;
-    Ok(Json(json!({ "ok": true, "expires_at": expires })))
+    let row = sqlx::query(
+        "SELECT id, status, daily_cap_bytes, expires_at, subscription_starts_at, \
+         subscription_ends_at, created_at FROM users WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err)?
+    .ok_or_else(|| err(StatusCode::NOT_FOUND, "user_not_found", "user not found"))?;
+    let user = UserRow {
+        id: row.get("id"),
+        status: row.get("status"),
+        daily_cap_bytes: row.get("daily_cap_bytes"),
+        expires_at: row.get("expires_at"),
+        subscription_starts_at: row.get("subscription_starts_at"),
+        subscription_ends_at: row.get("subscription_ends_at"),
+        created_at: row.get("created_at"),
+    };
+    let now_ts = now();
+    let current_end = user.subscription_ends_at.or(user.expires_at);
+    let still_active = user.status != "revoked" && current_end.map(|e| e > now_ts).unwrap_or(false);
+    let starts_at = if still_active {
+        user.subscription_starts_at.unwrap_or(now_ts)
+    } else {
+        now_ts
+    };
+    let base = if still_active {
+        current_end.unwrap()
+    } else {
+        now_ts
+    };
+    let ends_at = base + input.days * 86_400;
+    let cap = input.daily_cap_bytes.unwrap_or(user.daily_cap_bytes);
+    sqlx::query(
+        "UPDATE users SET status = 'active', subscription_starts_at = ?, \
+         subscription_ends_at = ?, expires_at = ?, daily_cap_bytes = ? WHERE id = ?",
+    )
+    .bind(starts_at)
+    .bind(ends_at)
+    .bind(ends_at)
+    .bind(cap)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    let renewed = UserRow {
+        status: "active".to_string(),
+        daily_cap_bytes: cap,
+        expires_at: Some(ends_at),
+        subscription_starts_at: Some(starts_at),
+        subscription_ends_at: Some(ends_at),
+        ..user
+    };
+    let change_id = change_tx(
+        &mut tx,
+        "subscription_renewed",
+        Some(&id),
+        None,
+        user_change_payload(&renewed),
+    )
+    .await?;
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "subscription_renewed",
+        "user",
+        Some(&id),
+        json!({
+            "days": input.days,
+            "subscription_starts_at": starts_at,
+            "subscription_ends_at": ends_at,
+            "daily_cap_bytes": cap,
+        }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(json!({
+        "ok": true,
+        "subscription_starts_at": starts_at,
+        "subscription_ends_at": ends_at,
+        "expires_at": ends_at,
+        "daily_cap_bytes": cap,
+        "change_id": change_id,
+    })))
 }
 
+/// Revoke is one transaction: status flip, node-visible change and audit
+/// row commit together. Nodes learn about it on their next changes poll.
 async fn admin_revoke_user(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    auth_admin(&state, &headers).await?;
-    get_user(&state.pool, &id).await?;
-    sqlx::query("UPDATE users SET status = 'revoked' WHERE id = ?")
-        .bind(&id)
-        .execute(&state.pool)
+    let admin = auth_admin(&state, &headers).await?;
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(db_err)?;
-    Ok(Json(json!({ "ok": true })))
+    let result = sqlx::query("UPDATE users SET status = 'revoked' WHERE id = ?")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    if result.rows_affected() == 0 {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "user_not_found",
+            "user not found",
+        ));
+    }
+    let user = get_user_tx(&mut tx, &id).await?;
+    let change_id = change_tx(
+        &mut tx,
+        "subscription_revoked",
+        Some(&id),
+        None,
+        user_change_payload(&user),
+    )
+    .await?;
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "subscription_revoked",
+        "user",
+        Some(&id),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(json!({ "ok": true, "change_id": change_id })))
 }
 
 async fn admin_activate_user(
@@ -928,14 +1721,45 @@ async fn admin_activate_user(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    auth_admin(&state, &headers).await?;
-    get_user(&state.pool, &id).await?;
-    sqlx::query("UPDATE users SET status = 'active' WHERE id = ?")
-        .bind(&id)
-        .execute(&state.pool)
+    let admin = auth_admin(&state, &headers).await?;
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(db_err)?;
-    Ok(Json(json!({ "ok": true })))
+    let result = sqlx::query("UPDATE users SET status = 'active' WHERE id = ?")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    if result.rows_affected() == 0 {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "user_not_found",
+            "user not found",
+        ));
+    }
+    let user = get_user_tx(&mut tx, &id).await?;
+    let change_id = change_tx(
+        &mut tx,
+        "subscription_activated",
+        Some(&id),
+        None,
+        user_change_payload(&user),
+    )
+    .await?;
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "subscription_activated",
+        "user",
+        Some(&id),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(json!({ "ok": true, "change_id": change_id })))
 }
 
 #[derive(Deserialize)]
@@ -949,7 +1773,7 @@ async fn admin_set_cap(
     Path(id): Path<String>,
     Json(input): Json<CapInput>,
 ) -> ApiResult<Json<Value>> {
-    auth_admin(&state, &headers).await?;
+    let admin = auth_admin(&state, &headers).await?;
     if input.daily_cap_bytes < 0 {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -957,14 +1781,45 @@ async fn admin_set_cap(
             "cap must be >= 0",
         ));
     }
-    get_user(&state.pool, &id).await?;
-    sqlx::query("UPDATE users SET daily_cap_bytes = ? WHERE id = ?")
-        .bind(input.daily_cap_bytes)
-        .bind(&id)
-        .execute(&state.pool)
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(db_err)?;
-    Ok(Json(json!({ "ok": true })))
+    let result = sqlx::query("UPDATE users SET daily_cap_bytes = ? WHERE id = ?")
+        .bind(input.daily_cap_bytes)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    if result.rows_affected() == 0 {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "user_not_found",
+            "user not found",
+        ));
+    }
+    let user = get_user_tx(&mut tx, &id).await?;
+    let change_id = change_tx(
+        &mut tx,
+        "cap_changed",
+        Some(&id),
+        None,
+        user_change_payload(&user),
+    )
+    .await?;
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "cap_changed",
+        "user",
+        Some(&id),
+        json!({ "daily_cap_bytes": input.daily_cap_bytes }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(json!({ "ok": true, "change_id": change_id })))
 }
 
 #[derive(Deserialize)]
@@ -978,7 +1833,7 @@ async fn admin_create_node(
     headers: HeaderMap,
     Json(input): Json<NodeInput>,
 ) -> ApiResult<impl IntoResponse> {
-    auth_admin(&state, &headers).await?;
+    let admin = auth_admin(&state, &headers).await?;
     if input.name.trim().is_empty() {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -988,6 +1843,7 @@ async fn admin_create_node(
     }
     let id = new_id("node");
     let key = format!("pnk_{}", random_hex(32));
+    let mut tx = state.pool.begin().await.map_err(db_err)?;
     sqlx::query(
         "INSERT INTO nodes (id, name, region, key_hash, last_seen_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)",
     )
@@ -996,9 +1852,20 @@ async fn admin_create_node(
     .bind(&input.region)
     .bind(hash_token(&key))
     .bind(now())
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await
     .map_err(db_err)?;
+    audit_tx(
+        &mut tx,
+        "admin",
+        &admin.username,
+        "node_created",
+        "node",
+        Some(&id),
+        json!({ "name": input.name, "region": input.region }),
+    )
+    .await?;
+    tx.commit().await.map_err(db_err)?;
     // Node key is returned exactly once; only its hash is stored.
     Ok((
         StatusCode::CREATED,
@@ -1047,10 +1914,9 @@ async fn admin_usage(
     let days = q.days.unwrap_or(7).clamp(1, 366);
     let since = day_start(now()) - (days - 1) * 86_400;
     let rows = sqlx::query(
-        "SELECT user_id, CAST(period_end / 86400 AS INTEGER) AS day, \
-         SUM(upload_bytes) AS up, SUM(download_bytes) AS down \
-         FROM usage_reports WHERE period_end >= ? AND (? IS NULL OR user_id = ?) \
-         GROUP BY user_id, day ORDER BY day",
+        "SELECT user_id, day_start, upload_bytes AS up, download_bytes AS down \
+         FROM daily_usage WHERE day_start >= ? AND (? IS NULL OR user_id = ?) \
+         ORDER BY day_start",
     )
     .bind(since)
     .bind(&q.user_id)
@@ -1063,11 +1929,113 @@ async fn admin_usage(
         .map(|r| {
             json!({
                 "user_id": r.get::<String, _>("user_id"),
-                "day_start": r.get::<i64, _>("day") * 86_400,
+                "day_start": r.get::<i64, _>("day_start"),
                 "upload_bytes": r.get::<i64, _>("up"),
                 "download_bytes": r.get::<i64, _>("down"),
             })
         })
         .collect();
     Ok(Json(json!({ "daily": daily })))
+}
+
+async fn admin_list_user_devices(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    auth_admin(&state, &headers).await?;
+    get_user(&state.pool, &id).await?;
+    let rows = sqlx::query(
+        "SELECT id, name, platform, created_at, last_seen_at, revoked_at, token_rotated_at \
+         FROM devices WHERE user_id = ? ORDER BY created_at",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let devices: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "device_id": r.get::<String, _>("id"),
+                "name": r.get::<Option<String>, _>("name"),
+                "platform": r.get::<Option<String>, _>("platform"),
+                "created_at": r.get::<i64, _>("created_at"),
+                "last_seen_at": r.get::<Option<i64>, _>("last_seen_at"),
+                "revoked_at": r.get::<Option<i64>, _>("revoked_at"),
+                "token_rotated_at": r.get::<Option<i64>, _>("token_rotated_at"),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "devices": devices })))
+}
+
+/// Admin revocation of any device; propagates to nodes via the changes feed.
+async fn admin_revoke_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let admin = auth_admin(&state, &headers).await?;
+    let change_id = revoke_device(&state, &id, "admin", &admin.username).await?;
+    Ok(Json(json!({ "ok": true, "change_id": change_id })))
+}
+
+/// Admin token rotation; the new token is returned exactly once so the
+/// admin can hand it to the device owner. The old token dies immediately.
+async fn admin_rotate_device_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let admin = auth_admin(&state, &headers).await?;
+    let token = rotate_device_token(&state, &id, "admin", &admin.username).await?;
+    Ok(Json(json!({ "device_id": id, "device_token": token })))
+}
+
+#[derive(Deserialize)]
+struct AuditQuery {
+    limit: Option<i64>,
+    cursor: Option<i64>,
+}
+
+/// Admin audit log, newest first. `?cursor=<id>` pages to older entries.
+/// Entries never contain tokens, keys, passwords or config share links.
+async fn admin_audit_log(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<AuditQuery>,
+) -> ApiResult<Json<Value>> {
+    auth_admin(&state, &headers).await?;
+    let limit = q.limit.unwrap_or(100).clamp(1, 500);
+    let rows = sqlx::query(
+        "SELECT id, actor_type, actor_id, action, target_type, target_id, details, created_at \
+         FROM admin_audit_log WHERE (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?",
+    )
+    .bind(q.cursor)
+    .bind(q.cursor)
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let entries: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<i64, _>("id"),
+                "actor_type": r.get::<String, _>("actor_type"),
+                "actor_id": r.get::<String, _>("actor_id"),
+                "action": r.get::<String, _>("action"),
+                "target_type": r.get::<String, _>("target_type"),
+                "target_id": r.get::<Option<String>, _>("target_id"),
+                "details": serde_json::from_str::<Value>(&r.get::<String, _>("details"))
+                    .unwrap_or(Value::Null),
+                "created_at": r.get::<i64, _>("created_at"),
+            })
+        })
+        .collect();
+    let next_cursor = entries.last().and_then(|e| e["id"].as_i64());
+    Ok(Json(
+        json!({ "entries": entries, "next_cursor": next_cursor }),
+    ))
 }

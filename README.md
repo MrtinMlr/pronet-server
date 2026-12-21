@@ -30,9 +30,31 @@ Key decisions:
 - **Device-first, anonymous users.** No email or account required. A device
   registers and receives a token; more devices can link to the same user up
   to a configurable limit.
-- **Usage comes from VPN node counters, never from app reports.** Nodes send
-  idempotent usage reports (`report_id` is the dedupe key), so retries and
-  offline backfill never double-count.
+- **Usage comes from VPN node counters, never from app reports.** Nodes
+  report cumulative counters with an epoch (increases on restart) and a
+  sequence; the backend diffs them against stored counter state in one
+  transaction. Duplicate retries (`report_id`), out-of-order reports and
+  stale pre-restart reports are acknowledged without double-counting, and
+  a restart (new epoch) counts from zero. Raw reports are stored separate
+  from the daily aggregation.
+- **Revocations propagate to nodes by polling.** Every subscription/device
+  change appends to a monotonic changes feed; nodes poll
+  `GET /api/v1/nodes/{id}/changes?cursor=...` (recommended every 30-60 s)
+  and apply changes in order. Propagation is eventually consistent (about
+  one poll interval); an offline node catches up from its cursor on
+  reconnect. The device API itself refuses revoked/over-cap subscriptions
+  immediately.
+- **Device tokens can be revoked and rotated** (admin, or self-service with
+  the current token); rotation/revocation kills the old token immediately.
+  A `device_id` alone never authenticates, and a device token can only act
+  on its own device.
+- **Subscriptions have explicit start/end dates.** Renew/revoke/activate/
+  cap changes are single transactions that also append the node change and
+  an audit-log row.
+- **Admin audit log.** Who did what to which target, when — with no
+  tokens, keys, passwords or config links in the details.
+- **Separate rate limits** for the user, device, node and admin surfaces,
+  each env-configurable.
 - **Secrets are hashed at rest.** Device tokens, node keys and admin session
   tokens are stored only as SHA-256 hashes and shown exactly once. Config
   share links are only served to authenticated devices with an active,
@@ -67,7 +89,15 @@ on first start.
 | `ADMIN_USERNAME` | — | Admin bootstrap username |
 | `ADMIN_PASSWORD` | — | Admin bootstrap password (Argon2id-hashed at rest) |
 | `MAX_DEVICES_PER_USER` | `5` | Device limit per user |
-| `RATE_LIMIT_PER_MINUTE` | `120` | Per-IP limit on register / login / subscription |
+| `RATE_LIMIT_USER_PER_MINUTE` | `60` | User surface (registration), per identity/min |
+| `RATE_LIMIT_DEVICE_PER_MINUTE` | `240` | Device surface (`/me`, `/subscription`, self-service) |
+| `RATE_LIMIT_NODE_PER_MINUTE` | `600` | Node surface (usage, heartbeat, changes) |
+| `RATE_LIMIT_ADMIN_PER_MINUTE` | `120` | Admin surface (login + `/admin/*`) |
+| `RATE_LIMIT_PER_MINUTE` | — | Legacy alias for the user-surface limit |
+
+Migrations live in `migrations/` (`0001_init.sql`, `0002_counter_model.sql`)
+and run automatically on startup via sqlx; there is no separate migrate
+step. The database file is created if missing.
 
 ## API
 
@@ -80,9 +110,17 @@ Errors are structured: `{ "error": { "code": "...", "message": "..." } }`.
 cargo test
 ```
 
-Integration tests cover device registration and limits, subscription auth,
-cap / expiry / revoke enforcement, idempotent node usage, admin authorization
-and rate limiting.
+20 integration tests against a real SQLite temp-file database cover:
+device registration and limits; subscription auth and base64 feed; counter
+usage (duplicate counted once, out-of-order and stale-epoch reports
+ignored, node restart with a new epoch, concurrent duplicate and
+near-cap reports counted exactly with cap enforcement); revoked
+subscriptions getting no new access; renew setting explicit dates and cap;
+device isolation and `device_id` alone never authenticating; token
+rotation invalidating the old token; admin/self device revocation;
+revocation cursor polling including offline catch-up; wrong node
+credentials; the secret-free admin audit log; and separate rate-limit
+buckets per surface.
 
 ## Deploy on a VPS (outline)
 
@@ -97,9 +135,19 @@ and rate limiting.
 
 ## Status
 
-Backend skeleton v1: runnable and tested, not yet deployed. Remaining phases:
-VPS deployment with domain + TLS, admin panel UI, node agent, and wiring the
-Android app to this API.
+Backend implemented and tested (20/20 integration tests passing), **not
+deployed** and **not yet connected to real VPN nodes** — no node agent
+reports to it yet, and the Android app is not wired to it. Version stays
+1.0.0 while in testing. Remaining phases: VPS deployment with domain +
+TLS, admin panel UI (planned, on this same API), node agent, and wiring
+the Android app to this API. VPN nodes themselves are separate
+infrastructure.
+
+CI: **pending.** A GitHub Actions workflow (`.github/workflows/ci.yml`,
+`cargo test`) is prepared locally, but the GitHub App used for pushes does
+not have the Workflows permission, so the workflow file is not in this
+repository yet and CI does not run. It will be added once that permission
+is enabled; until then `cargo test` locally is the test gate.
 
 ## License
 

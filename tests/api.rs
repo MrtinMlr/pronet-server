@@ -10,7 +10,15 @@ async fn test_app() -> axum::Router {
 }
 
 async fn test_app_with(config: Config) -> axum::Router {
-    let pool = connect_db("sqlite::memory:").await.unwrap();
+    // Real SQLite database in a temp file (not a mock), unique per test.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let path = std::env::temp_dir().join(format!("pronet-test-{}-{n}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let pool = connect_db(&format!("sqlite://{}", path.display()))
+        .await
+        .unwrap();
     bootstrap_admin(&pool, "admin", "test-password-123")
         .await
         .unwrap();
@@ -90,6 +98,93 @@ async fn add_config(app: &axum::Router, admin: &str) {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
+}
+
+async fn register_full(app: &axum::Router) -> (String, String, String) {
+    let (status, v, _) = call(
+        app,
+        "POST",
+        "/api/v1/devices/register",
+        None,
+        Some(json!({ "name": "phone", "platform": "android" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    (
+        v["user_id"].as_str().unwrap().to_string(),
+        v["device_id"].as_str().unwrap().to_string(),
+        v["device_token"].as_str().unwrap().to_string(),
+    )
+}
+
+async fn create_node(app: &axum::Router, admin: &str, name: &str) -> (String, String) {
+    let (status, v, _) = call(
+        app,
+        "POST",
+        "/api/v1/admin/nodes",
+        Some(admin),
+        Some(json!({ "name": name, "region": "DE" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    (
+        v["id"].as_str().unwrap().to_string(),
+        v["node_key"].as_str().unwrap().to_string(),
+    )
+}
+
+async fn node_call(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    key: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut req = Request::builder().method(method).uri(uri);
+    if let Some(k) = key {
+        req = req.header("x-node-key", k);
+    }
+    let body = match body {
+        Some(v) => {
+            req = req.header(header::CONTENT_TYPE, "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let res = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+fn counter_report(
+    report_id: &str,
+    user_id: &str,
+    epoch: i64,
+    sequence: i64,
+    cumulative_up: i64,
+    cumulative_down: i64,
+) -> Value {
+    json!({
+        "report_id": report_id,
+        "user_id": user_id,
+        "counter_epoch": epoch,
+        "counter_sequence": sequence,
+        "cumulative_uplink_bytes": cumulative_up,
+        "cumulative_downlink_bytes": cumulative_down,
+        "period_end": now()
+    })
+}
+
+async fn used_today(app: &axum::Router, token: &str) -> i64 {
+    let (status, me, _) = call(app, "GET", "/api/v1/me", Some(token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    me["subscription"]["used_today_bytes"].as_i64().unwrap()
 }
 
 #[tokio::test]
@@ -237,13 +332,7 @@ async fn usage_idempotent_and_cap_enforced() {
     let node_id = node["id"].as_str().unwrap().to_string();
     let node_key = node["node_key"].as_str().unwrap().to_string();
 
-    let report = json!({
-        "report_id": "r-1",
-        "user_id": user_id,
-        "upload_bytes": 100,
-        "download_bytes": 900,
-        "period_end": now()
-    });
+    let report = counter_report("r-1", &user_id, 1, 1, 100, 900);
     let send = |app: axum::Router, key: String, report: Value| {
         let node_id = node_id.clone();
         async move {
@@ -266,6 +355,9 @@ async fn usage_idempotent_and_cap_enforced() {
     let (status, v) = send(app.clone(), node_key.clone(), report.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(v["duplicate"], false);
+    assert_eq!(v["applied"], true);
+    assert_eq!(v["delta_uplink_bytes"], 100);
+    assert_eq!(v["delta_downlink_bytes"], 900);
 
     // Same report again: accepted but not double-counted.
     let (status, v) = send(app.clone(), node_key.clone(), report.clone()).await;
@@ -332,7 +424,7 @@ async fn revoke_and_renew() {
 #[tokio::test]
 async fn rate_limit_on_register() {
     let app = test_app_with(Config {
-        rate_limit_per_minute: 2,
+        rate_limit_user_per_minute: 2,
         ..Config::default()
     })
     .await;
@@ -357,4 +449,652 @@ async fn rate_limit_on_register() {
     .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(v["error"]["code"], "rate_limited");
+}
+
+// ---------- fourth-audit tests ----------
+
+#[tokio::test]
+async fn counter_out_of_order_and_stale_epoch_ignored() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, token) = register(&app).await;
+    let (node_id, node_key) = create_node(&app, &admin, "node-1").await;
+    let uri = format!("/api/v1/nodes/{node_id}/usage");
+
+    let (status, v) = node_call(
+        &app,
+        "POST",
+        &uri,
+        Some(&node_key),
+        Some(counter_report("a1", &user_id, 7, 1, 40, 60)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["applied"], true);
+
+    // Sequence jumps ahead: delta is cumulative diff (400 - 100).
+    let (_, v) = node_call(
+        &app,
+        "POST",
+        &uri,
+        Some(&node_key),
+        Some(counter_report("a3", &user_id, 7, 3, 160, 240)),
+    )
+    .await;
+    assert_eq!(v["applied"], true);
+    assert_eq!(used_today(&app, &token).await, 400);
+
+    // Older sequence in the same epoch: acknowledged, stored raw, no delta.
+    let (status, v) = node_call(
+        &app,
+        "POST",
+        &uri,
+        Some(&node_key),
+        Some(counter_report("a2", &user_id, 7, 2, 100, 150)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["accepted"], true);
+    assert_eq!(v["applied"], false);
+    assert_eq!(v["reason"], "out_of_order");
+    assert_eq!(used_today(&app, &token).await, 400);
+
+    // Delayed report from before a restart (older epoch): stale, no delta.
+    let (_, v) = node_call(
+        &app,
+        "POST",
+        &uri,
+        Some(&node_key),
+        Some(counter_report("a0", &user_id, 6, 99, 10_000, 10_000)),
+    )
+    .await;
+    assert_eq!(v["applied"], false);
+    assert_eq!(v["reason"], "stale_epoch");
+    assert_eq!(used_today(&app, &token).await, 400);
+}
+
+#[tokio::test]
+async fn counter_node_restart_new_epoch_counts_from_zero() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, token) = register(&app).await;
+    let (node_id, node_key) = create_node(&app, &admin, "node-1").await;
+    let uri = format!("/api/v1/nodes/{node_id}/usage");
+
+    let (_, v) = node_call(
+        &app,
+        "POST",
+        &uri,
+        Some(&node_key),
+        Some(counter_report("b1", &user_id, 100, 5, 400, 600)),
+    )
+    .await;
+    assert_eq!(v["applied"], true);
+    assert_eq!(used_today(&app, &token).await, 1000);
+
+    // Node restarts: new epoch, counters back near zero. The whole new
+    // cumulative value is the delta, not a negative diff.
+    let (_, v) = node_call(
+        &app,
+        "POST",
+        &uri,
+        Some(&node_key),
+        Some(counter_report("b2", &user_id, 200, 1, 100, 200)),
+    )
+    .await;
+    assert_eq!(v["applied"], true);
+    assert_eq!(v["delta_uplink_bytes"], 100);
+    assert_eq!(v["delta_downlink_bytes"], 200);
+    assert_eq!(used_today(&app, &token).await, 1300);
+
+    // Same new epoch continues diffing normally.
+    let (_, v) = node_call(
+        &app,
+        "POST",
+        &uri,
+        Some(&node_key),
+        Some(counter_report("b3", &user_id, 200, 2, 120, 230)),
+    )
+    .await;
+    assert_eq!(v["delta_uplink_bytes"], 20);
+    assert_eq!(v["delta_downlink_bytes"], 30);
+    assert_eq!(used_today(&app, &token).await, 1350);
+}
+
+#[tokio::test]
+async fn concurrent_duplicate_report_counted_once() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, token) = register(&app).await;
+    let (node_id, node_key) = create_node(&app, &admin, "node-1").await;
+    let uri = format!("/api/v1/nodes/{node_id}/usage");
+    let report = counter_report("dup-1", &user_id, 1, 1, 250, 250);
+
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let app = app.clone();
+        let uri = uri.clone();
+        let key = node_key.clone();
+        let report = report.clone();
+        handles.push(tokio::spawn(async move {
+            node_call(&app, "POST", &uri, Some(&key), Some(report)).await
+        }));
+    }
+    let mut applied = 0;
+    for h in handles {
+        let (status, v) = h.await.unwrap();
+        assert_eq!(status, StatusCode::OK);
+        if v["applied"] == true {
+            applied += 1;
+        } else {
+            assert_eq!(v["duplicate"], true);
+        }
+    }
+    assert_eq!(applied, 1);
+    assert_eq!(used_today(&app, &token).await, 500);
+}
+
+#[tokio::test]
+async fn concurrent_near_cap_reports_counted_exactly_and_cap_enforced() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    add_config(&app, &admin).await;
+    let (user_id, token) = register(&app).await;
+    // Cap 1000; four nodes each report 400 concurrently (total 1600).
+    let (status, _, _) = call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/users/{user_id}/cap"),
+        Some(&admin),
+        Some(json!({ "daily_cap_bytes": 1000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let mut handles = Vec::new();
+    for i in 0..4 {
+        let (node_id, node_key) = create_node(&app, &admin, &format!("node-{i}")).await;
+        let app = app.clone();
+        let uri = format!("/api/v1/nodes/{node_id}/usage");
+        let report = counter_report(&format!("cap-{i}"), &user_id, 1, 1, 100, 300);
+        handles.push(tokio::spawn(async move {
+            node_call(&app, "POST", &uri, Some(&node_key), Some(report)).await
+        }));
+    }
+    for h in handles {
+        let (status, v) = h.await.unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(v["applied"], true);
+    }
+    // No lost updates under concurrency, and the cap now refuses access.
+    assert_eq!(used_today(&app, &token).await, 1600);
+    let (status, v, _) = call(&app, "GET", "/api/v1/subscription", Some(&token), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(v["error"]["code"], "daily_cap_exceeded");
+}
+
+#[tokio::test]
+async fn revoked_subscription_no_access_and_renew_sets_dates_and_cap() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    add_config(&app, &admin).await;
+    let (user_id, token) = register(&app).await;
+
+    let (status, v, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/revoke"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(v["change_id"].as_i64().unwrap() > 0);
+
+    // Revoked: no new subscription access.
+    let (status, v, _) = call(&app, "GET", "/api/v1/subscription", Some(&token), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(v["error"]["code"], "subscription_revoked");
+    let (_, me, _) = call(&app, "GET", "/api/v1/me", Some(&token), None).await;
+    assert_eq!(me["subscription"]["state"], "revoked");
+
+    // Renew with a new cap, atomically: explicit start/end dates stored.
+    let before = now();
+    let (status, v, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/renew"),
+        Some(&admin),
+        Some(json!({ "days": 30, "daily_cap_bytes": 5_000_000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let starts = v["subscription_starts_at"].as_i64().unwrap();
+    let ends = v["subscription_ends_at"].as_i64().unwrap();
+    assert!(starts >= before && starts <= now());
+    assert_eq!(ends - starts, 30 * 86_400);
+    assert_eq!(v["daily_cap_bytes"], 5_000_000);
+
+    let (_, me, _) = call(&app, "GET", "/api/v1/me", Some(&token), None).await;
+    assert_eq!(me["subscription"]["state"], "active");
+    assert_eq!(me["subscription"]["subscription_starts_at"], starts);
+    assert_eq!(me["subscription"]["subscription_ends_at"], ends);
+    assert_eq!(me["subscription"]["daily_cap_bytes"], 5_000_000);
+    let (status, _, _) = call(&app, "GET", "/api/v1/subscription", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Renewing while active extends the end and keeps the start date.
+    let (status, v, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/renew"),
+        Some(&admin),
+        Some(json!({ "days": 10 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["subscription_starts_at"], starts);
+    assert_eq!(
+        v["subscription_ends_at"].as_i64().unwrap(),
+        ends + 10 * 86_400
+    );
+    assert_eq!(v["daily_cap_bytes"], 5_000_000);
+}
+
+#[tokio::test]
+async fn device_isolation_and_device_id_alone_never_authenticates() {
+    let app = test_app().await;
+    let (_, device_a, token_a) = register_full(&app).await;
+    let (_, device_b, token_b) = register_full(&app).await;
+
+    // Device A cannot read, rotate or revoke device B.
+    for (method, uri) in [
+        ("GET", format!("/api/v1/devices/{device_b}")),
+        ("POST", format!("/api/v1/devices/{device_b}/rotate-token")),
+        ("POST", format!("/api/v1/devices/{device_b}/revoke")),
+    ] {
+        let (status, v, _) = call(&app, method, &uri, Some(&token_a), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+        assert_eq!(v["error"]["code"], "device_isolation");
+    }
+    // B is untouched.
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&token_b), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // device_id alone is not a credential, in header or query form.
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&device_a), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/me?device_id={device_a}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/devices/{device_a}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn token_rotation_invalidates_old_token() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (_, device_id, token) = register_full(&app).await;
+
+    // Self-service rotation with the current token.
+    let (status, v, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/devices/{device_id}/rotate-token"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let token2 = v["device_token"].as_str().unwrap().to_string();
+    assert_ne!(token2, token);
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&token2), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Admin rotation also kills the previous token immediately.
+    let (status, v, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/devices/{device_id}/rotate-token"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let token3 = v["device_token"].as_str().unwrap().to_string();
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&token2), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&token3), None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn device_revocation_admin_and_self() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, device_id, token) = register_full(&app).await;
+
+    // Admin lists the user's devices (no tokens exposed), then revokes.
+    let (status, v, text) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/users/{user_id}/devices"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["devices"][0]["device_id"], device_id);
+    assert!(!text.contains(&token));
+
+    let (status, v, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/devices/{device_id}/revoke"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(v["change_id"].as_i64().unwrap() > 0);
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // A revoked device cannot rotate itself back to life.
+    let (status, _, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/devices/{device_id}/rotate-token"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Self-service revocation.
+    let (_, device2, token2) = register_full(&app).await;
+    let (status, _, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/devices/{device2}/revoke"),
+        Some(&token2),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&token2), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn revocation_cursor_polling_returns_changes_in_order() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, _token) = register(&app).await;
+    let (node_id, node_key) = create_node(&app, &admin, "node-1").await;
+    let changes_uri = |cursor: i64| format!("/api/v1/nodes/{node_id}/changes?cursor={cursor}");
+
+    // Fresh node: nothing yet, cursor stays at 0.
+    let (status, v) = node_call(&app, "GET", &changes_uri(0), Some(&node_key), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["changes"].as_array().unwrap().len(), 0);
+    assert_eq!(v["next_cursor"], 0);
+
+    // Revoke, then poll: the change arrives with a monotonic id.
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/revoke"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    let (_, v) = node_call(&app, "GET", &changes_uri(0), Some(&node_key), None).await;
+    let changes = v["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["kind"], "subscription_revoked");
+    assert_eq!(changes[0]["user_id"], user_id);
+    assert_eq!(changes[0]["payload"]["state"], "revoked");
+    let cursor = v["next_cursor"].as_i64().unwrap();
+    assert_eq!(cursor, changes[0]["id"].as_i64().unwrap());
+
+    // Polling from the new cursor: nothing re-delivered.
+    let (_, v) = node_call(&app, "GET", &changes_uri(cursor), Some(&node_key), None).await;
+    assert_eq!(v["changes"].as_array().unwrap().len(), 0);
+    assert_eq!(v["next_cursor"], cursor);
+
+    // Offline catch-up: several changes happen while the node is away;
+    // one poll from the old cursor returns all of them in order.
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/renew"),
+        Some(&admin),
+        Some(json!({ "days": 5 })),
+    )
+    .await;
+    call(
+        &app,
+        "PUT",
+        &format!("/api/v1/admin/users/{user_id}/cap"),
+        Some(&admin),
+        Some(json!({ "daily_cap_bytes": 12345 })),
+    )
+    .await;
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/revoke"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    let (_, v) = node_call(&app, "GET", &changes_uri(cursor), Some(&node_key), None).await;
+    let kinds: Vec<&str> = v["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            "subscription_renewed",
+            "cap_changed",
+            "subscription_revoked"
+        ]
+    );
+    let ids: Vec<i64> = v["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_i64().unwrap())
+        .collect();
+    assert!(ids.windows(2).all(|w| w[0] < w[1]));
+
+    // The /revocations alias serves the same feed.
+    let (status, v) = node_call(
+        &app,
+        "GET",
+        &format!("/api/v1/nodes/{node_id}/revocations?cursor={cursor}"),
+        Some(&node_key),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["changes"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn wrong_node_credential_rejected_everywhere() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, _token) = register(&app).await;
+    let (node_id, _node_key) = create_node(&app, &admin, "node-1").await;
+    let report = counter_report("w1", &user_id, 1, 1, 1, 1);
+
+    for (method, uri, body) in [
+        (
+            "POST",
+            format!("/api/v1/nodes/{node_id}/usage"),
+            Some(report.clone()),
+        ),
+        ("POST", format!("/api/v1/nodes/{node_id}/heartbeat"), None),
+        ("GET", format!("/api/v1/nodes/{node_id}/changes"), None),
+    ] {
+        let (status, _) = node_call(&app, method, &uri, Some("pnk_wrong"), body.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri} wrong key");
+        let (status, _) = node_call(&app, method, &uri, None, body).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri} no key");
+    }
+    // Unknown node id is a 404, not an auth bypass.
+    let (status, _) = node_call(
+        &app,
+        "POST",
+        "/api/v1/nodes/node_nope/heartbeat",
+        Some("pnk_whatever"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn audit_log_records_admin_actions_without_secrets() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    add_config(&app, &admin).await;
+    let (user_id, device_id, token) = register_full(&app).await;
+    let (_node_id, node_key) = create_node(&app, &admin, "node-1").await;
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/revoke"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/devices/{device_id}/rotate-token"),
+        Some(&admin),
+        None,
+    )
+    .await;
+
+    let (status, v, text) = call(&app, "GET", "/api/v1/admin/audit-log", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let actions: Vec<&str> = v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    for expected in [
+        "admin_login",
+        "config_created",
+        "node_created",
+        "subscription_revoked",
+        "device_token_rotated",
+    ] {
+        assert!(
+            actions.contains(&expected),
+            "missing {expected}: {actions:?}"
+        );
+    }
+    let revoke_entry = v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "subscription_revoked")
+        .unwrap();
+    assert_eq!(revoke_entry["actor_type"], "admin");
+    assert_eq!(revoke_entry["actor_id"], "admin");
+    assert_eq!(revoke_entry["target_type"], "user");
+    assert_eq!(revoke_entry["target_id"], user_id);
+    assert!(revoke_entry["created_at"].as_i64().unwrap() > 0);
+
+    // No secrets anywhere in the audit log.
+    assert!(!text.contains("vless://"));
+    assert!(!text.contains(&node_key));
+    assert!(!text.contains(&token));
+    assert!(!text.contains("test-password-123"));
+
+    // Device tokens cannot read the audit log.
+    let (_, _, device_token) = register_full(&app).await;
+    let (status, _, _) = call(
+        &app,
+        "GET",
+        "/api/v1/admin/audit-log",
+        Some(&device_token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn separate_rate_limit_buckets_per_surface() {
+    let app = test_app_with(Config {
+        rate_limit_user_per_minute: 2,
+        rate_limit_device_per_minute: 100,
+        rate_limit_node_per_minute: 100,
+        rate_limit_admin_per_minute: 100,
+        ..Config::default()
+    })
+    .await;
+    let mut token = String::new();
+    for _ in 0..2 {
+        let (status, v, _) = call(
+            &app,
+            "POST",
+            "/api/v1/devices/register",
+            None,
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        token = v["device_token"].as_str().unwrap().to_string();
+    }
+    // User bucket exhausted...
+    let (status, v, _) = call(
+        &app,
+        "POST",
+        "/api/v1/devices/register",
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(v["error"]["code"], "rate_limited");
+    // ...but admin and device surfaces have their own buckets.
+    let admin = admin_token(&app).await;
+    let (status, _, _) = call(&app, "GET", "/api/v1/me", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (node_id, node_key) = create_node(&app, &admin, "node-1").await;
+    let (status, _) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/heartbeat"),
+        Some(&node_key),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 }
