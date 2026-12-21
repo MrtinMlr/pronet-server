@@ -1,0 +1,22 @@
+[package]
+name = "pronet-server"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "ProNet backend API: devices, subscriptions, configs, nodes and usage accounting"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
+argon2 = "0.5"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
