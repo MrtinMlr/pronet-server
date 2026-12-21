@@ -1225,3 +1225,44 @@ async fn reconciliation_ok_and_future_period_end_clamped_to_today() {
     assert_eq!(v["ok"], true);
     assert_eq!(v["mismatches"].as_array().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn admin_stats_counts_states_devices_nodes_and_usage() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    // Unauthenticated stats are rejected.
+    let (status, _, _) = call(&app, "GET", "/api/v1/admin/stats", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (user_a, _dev_a, _tok_a) = register_full(&app).await;
+    let (user_b, _dev_b, _tok_b) = register_full(&app).await;
+    add_config(&app, &admin).await;
+    let (_node_id, _key) = create_node(&app, &admin, "fra-1").await;
+    // Revoke one user so state tallies differ.
+    let (status, _, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_b}/revoke"),
+        Some(&admin),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let _ = user_a;
+
+    let (status, v, _) = call(&app, "GET", "/api/v1/admin/stats", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["users"]["total"], 2);
+    assert_eq!(v["users"]["active"], 1);
+    assert_eq!(v["users"]["revoked"], 1);
+    assert_eq!(v["users"]["expired"], 0);
+    assert_eq!(v["devices"]["total"], 2);
+    assert_eq!(v["devices"]["online"], 2);
+    assert_eq!(v["nodes"]["total"], 1);
+    assert_eq!(v["nodes"]["offline"], 1);
+    assert_eq!(v["configs"]["total"], 1);
+    assert_eq!(v["configs"]["enabled"], 1);
+    assert_eq!(v["usage"]["today_bytes"], 0);
+    assert_eq!(v["alerts"]["cap_alerts"], 0);
+    assert!(v["generated_at"].as_i64().unwrap() > 0);
+}

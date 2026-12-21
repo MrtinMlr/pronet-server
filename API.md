@@ -148,6 +148,15 @@ Admin rate-limit bucket. Body `{ "username", "password" }`.
 Returns `{ "admin_token", "expires_at" }` (12 h session).
 `401 invalid_credentials` otherwise.
 
+### Dashboard stats
+- `GET /admin/stats` — aggregate counters for the panel dashboard:
+  user totals by subscription state (active / expired / revoked), device
+  totals with online count (seen in the last 15 minutes), node
+  online/stale/offline counts plus total pending (unacked) changes,
+  config totals, traffic totals (today / last 30 days / all time) and
+  the number of users at or above 80% of today's cap. Counts only;
+  there is no revenue or payment data in this system.
+
 ### Configs
 - `GET /admin/configs` — list all configs (including share links).
 - `POST /admin/configs` — create. Body:

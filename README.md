@@ -81,9 +81,18 @@ Key decisions:
 - **Admin panel built.** The panel UI (dashboard, users/devices, configs,
   nodes, usage, audit log, settings) lives in `panel/` and is published
   from `docs/` at https://mrtinmlr.github.io/pronet-server/ — demo mode
-  with labeled sample data until this backend is deployed. Node rows
-  show last heartbeat, last usage report, pending (unacked) changes and
-  config-version drift.
+  with labeled sample data until this backend is deployed. It has a
+  grouped, collapsible sidebar, a Ctrl+K command palette, sortable and
+  paginated tables, skeleton/empty/error states and Persian RTL +
+  English in light/dark/system themes. Dashboard counters come from
+  `GET /api/v1/admin/stats` (subscription-state tallies, online devices
+  and nodes, traffic totals, pending node changes, cap alerts); API
+  error rate is not measured by the backend and the panel says so.
+  There is no finance, revenue, sales or payment section. The backend
+  has a single admin account and no role-based access control yet;
+  every admin action is audit-logged. Node rows show last heartbeat,
+  last usage report, pending (unacked) changes and config-version
+  drift, and node keys can be rotated from the panel.
 - **Node identity is per-node and rotatable.** Each node has its own key
   (hashed at rest, shown once); `POST /api/v1/admin/nodes/{id}/rotate-key`
   kills the old key immediately. Knowing a `node_id` alone authenticates
@@ -175,7 +184,7 @@ are **locally run** tests. They are reproducible (`cargo test`, pinned
 
 ## Status
 
-Backend and admin panel implemented and tested (23/23 integration tests
+Backend and admin panel implemented and tested (24/24 integration tests
 passing locally), panel preview live in demo mode, backend **not
 deployed** and **not yet connected to real VPN nodes** — no node agent
 reports to it yet, and the Android app is not wired to it. Version stays

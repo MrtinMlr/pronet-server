@@ -164,6 +164,7 @@ pub fn build_app(pool: SqlitePool, config: Config) -> Router {
             post(admin_rotate_device_token),
         )
         .route("/admin/nodes/{id}/rotate-key", post(admin_rotate_node_key))
+        .route("/admin/stats", get(admin_stats))
         .route("/admin/usage", get(admin_usage))
         .route("/admin/usage/reconciliation", get(admin_reconciliation))
         .route("/admin/audit-log", get(admin_audit_log));
@@ -2230,4 +2231,125 @@ async fn admin_audit_log(
     Ok(Json(
         json!({ "entries": entries, "next_cursor": next_cursor }),
     ))
+}
+
+/// Aggregate counters for the admin panel dashboard. Counts only:
+/// subscription state tallies, device/node liveness, config counts and
+/// traffic totals. No revenue or payment data exists in this system.
+async fn admin_stats(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    auth_admin(&state, &headers).await?;
+    let ts = now();
+    let today = day_start(ts);
+    let scalar = |row: &sqlx::sqlite::SqliteRow, col: &str| -> i64 {
+        use sqlx::Row;
+        row.get::<Option<i64>, _>(col).unwrap_or(0)
+    };
+    let users = sqlx::query(
+        "SELECT COUNT(*) AS total, \
+         SUM(CASE WHEN status = 'revoked' THEN 1 ELSE 0 END) AS revoked, \
+         SUM(CASE WHEN status != 'revoked' \
+              AND COALESCE(subscription_ends_at, expires_at) IS NOT NULL \
+              AND COALESCE(subscription_ends_at, expires_at) <= ? THEN 1 ELSE 0 END) AS expired \
+         FROM users",
+    )
+    .bind(ts)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let (users_total, users_revoked, users_expired) = (
+        scalar(&users, "total"),
+        scalar(&users, "revoked"),
+        scalar(&users, "expired"),
+    );
+    let devices = sqlx::query(
+        "SELECT COUNT(*) AS total, \
+         SUM(CASE WHEN revoked_at IS NULL AND last_seen_at IS NOT NULL \
+              AND last_seen_at >= ? THEN 1 ELSE 0 END) AS online, \
+         SUM(CASE WHEN revoked_at IS NOT NULL THEN 1 ELSE 0 END) AS revoked \
+         FROM devices",
+    )
+    .bind(ts - 900)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let nodes = sqlx::query(
+        "SELECT COUNT(*) AS total, \
+         SUM(CASE WHEN last_seen_at IS NOT NULL AND last_seen_at >= ? THEN 1 ELSE 0 END) AS online, \
+         SUM(CASE WHEN last_seen_at IS NOT NULL AND last_seen_at < ? \
+              AND last_seen_at >= ? THEN 1 ELSE 0 END) AS stale, \
+         COALESCE(SUM(MAX((SELECT COALESCE(MAX(id), 0) FROM changes) - last_ack_cursor, 0)), 0) \
+              AS pending_changes \
+         FROM nodes",
+    )
+    .bind(ts - 300)
+    .bind(ts - 300)
+    .bind(ts - 1800)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let nodes_total = scalar(&nodes, "total");
+    let nodes_online = scalar(&nodes, "online");
+    let nodes_stale = scalar(&nodes, "stale");
+    let configs = sqlx::query(
+        "SELECT COUNT(*) AS total, \
+         SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) AS enabled FROM configs",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let usage = sqlx::query(
+        "SELECT \
+         SUM(CASE WHEN day_start = ? THEN upload_bytes + download_bytes ELSE 0 END) AS today_bytes, \
+         SUM(CASE WHEN day_start >= ? THEN upload_bytes + download_bytes ELSE 0 END) AS last_30d_bytes, \
+         SUM(upload_bytes + download_bytes) AS total_bytes \
+         FROM daily_usage",
+    )
+    .bind(today)
+    .bind(today - 29 * 86_400)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(db_err)?;
+    let cap_alerts = sqlx::query(
+        "SELECT COUNT(*) AS n FROM users u \
+         WHERE u.status != 'revoked' AND u.daily_cap_bytes > 0 \
+         AND COALESCE((SELECT upload_bytes + download_bytes FROM daily_usage d \
+                       WHERE d.user_id = u.id AND d.day_start = ?), 0) \
+             >= u.daily_cap_bytes * 4 / 5",
+    )
+    .bind(today)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(db_err)?;
+    Ok(Json(json!({
+        "generated_at": ts,
+        "users": {
+            "total": users_total,
+            "active": users_total - users_revoked - users_expired,
+            "expired": users_expired,
+            "revoked": users_revoked,
+        },
+        "devices": {
+            "total": scalar(&devices, "total"),
+            "online": scalar(&devices, "online"),
+            "revoked": scalar(&devices, "revoked"),
+            "online_window_seconds": 900,
+        },
+        "nodes": {
+            "total": nodes_total,
+            "online": nodes_online,
+            "stale": nodes_stale,
+            "offline": nodes_total - nodes_online - nodes_stale,
+            "pending_changes": scalar(&nodes, "pending_changes"),
+        },
+        "configs": {
+            "total": scalar(&configs, "total"),
+            "enabled": scalar(&configs, "enabled"),
+        },
+        "usage": {
+            "today_bytes": scalar(&usage, "today_bytes"),
+            "last_30d_bytes": scalar(&usage, "last_30d_bytes"),
+            "total_bytes": scalar(&usage, "total_bytes"),
+        },
+        "alerts": { "cap_alerts": scalar(&cap_alerts, "n") },
+    })))
 }

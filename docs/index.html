@@ -251,6 +251,92 @@ tbody tr:hover{background:var(--row-hover)}
   .toasts{bottom:96px}
 }
 @media(max-width:460px){.grid.stats{grid-template-columns:1fr 1fr;gap:11px}.stat-card .num{font-size:21px}.card{padding:16px}}
+
+/* ---------- redesign: premium SaaS shell ---------- */
+:root{--radius:20px;--sidebar-w:264px;--rail-w:76px}
+.bg-blobs i{opacity:.34;filter:blur(90px)}
+html[data-theme="dark"] .bg-blobs i{opacity:.2}
+.skip-link{position:fixed;top:-60px;inset-inline-start:16px;z-index:120;background:var(--accent);color:#fff;
+ padding:10px 18px;border-radius:12px;font-weight:700;transition:top .2s}
+.skip-link:focus{top:14px;color:#fff}
+.sidebar{width:var(--sidebar-w);transition:width .28s var(--ease);overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.sidebar::-webkit-scrollbar{display:none}
+.side-group{margin-top:14px}
+.side-group-head{display:flex;align-items:center;gap:6px;width:100%;padding:6px 14px;font-size:11px;font-weight:800;
+ letter-spacing:.08em;text-transform:uppercase;color:var(--label3);text-align:start}
+.side-group-head .chev{margin-inline-start:auto}
+.side-group.closed .side-group-items{display:none}
+.nav-item{position:relative;padding:10px 14px;border-radius:14px;border:1px solid transparent}
+.nav-item .nav-badge{margin-inline-start:auto;min-width:22px;height:22px;padding:0 7px;border-radius:99px;
+ display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;
+ background:rgba(224,49,49,.14);color:var(--red)}
+.nav-item .nav-badge.amber{background:rgba(232,137,12,.16);color:var(--amber)}
+.nav-item .nav-badge.grey{background:var(--seg-bg);color:var(--label2)}
+.shell.rail .sidebar{width:var(--rail-w);padding-inline:10px}
+.shell.rail .side-brand div,.shell.rail .nav-item span,.shell.rail .nav-badge,
+.shell.rail .side-group-head,.shell.rail .side-foot .tiny{display:none}
+.shell.rail .nav-item{justify-content:center;padding:12px 0}
+.shell.rail .side-brand{justify-content:center;padding-inline:0}
+.shell.rail .side-group{margin-top:8px;border-top:1px solid var(--hairline);padding-top:8px}
+.collapse-btn{margin-inline-start:auto}
+.shell.rail .collapse-btn{margin:0 auto}
+.topbar{position:sticky;top:0;z-index:40;padding:14px 4px 12px;margin-bottom:8px;
+ background:color-mix(in srgb,var(--bg) 72%,transparent);border:1px solid var(--hairline);
+ border-radius:22px;padding-inline:18px;
+ backdrop-filter:blur(16px) saturate(170%);-webkit-backdrop-filter:blur(16px) saturate(170%)}
+.crumbs{font-size:12px;color:var(--label3);font-weight:650}
+.cmdk-btn{display:flex;align-items:center;gap:9px;padding:9px 14px;border-radius:999px;min-width:190px;
+ background:var(--glass-strong);border:1px solid var(--glass-edge-lo);color:var(--label3);font-size:13.5px;
+ backdrop-filter:blur(14px) saturate(180%)}
+.cmdk-btn kbd{margin-inline-start:auto;font-family:inherit;font-size:11px;font-weight:700;padding:2px 7px;
+ border-radius:6px;background:var(--seg-bg);color:var(--label2)}
+.card,.stat-card{border-radius:var(--radius)}
+.stat-card{position:relative;overflow:hidden}
+.stat-card .delta{position:absolute;top:16px;inset-inline-end:16px}
+.grid.stats{grid-template-columns:repeat(4,1fr)}
+.donut-wrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.donut-legend{display:grid;gap:8px;font-size:13.5px;font-weight:650}
+.donut-legend i{width:11px;height:11px;border-radius:4px;display:inline-block;margin-inline-end:8px}
+.alert-item{display:flex;gap:11px;align-items:flex-start;padding:11px 4px;border-bottom:1px solid var(--hairline)}
+.alert-item:last-child{border-bottom:0}
+.alert-item .ic-wrap{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex:none}
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover{color:var(--accent)}
+th .sort-arrow{display:inline-block;margin-inline-start:4px;font-size:10px}
+.pager{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:13px 4px 4px;font-size:13px;color:var(--label2)}
+.pager .spacer{flex:1}
+.pager button{min-width:34px;height:34px;padding:0 10px;border-radius:11px;font-weight:700;color:var(--label2);
+ background:var(--field-bg);border:1px solid transparent}
+.pager button.on{background:var(--accent);color:#fff}
+.pager button[disabled]{opacity:.4;pointer-events:none}
+.pager select.input{width:auto;padding:7px 10px;border-radius:11px}
+.error-state{text-align:center;padding:44px 20px}
+.error-state .ic-wrap{width:56px;height:56px;border-radius:18px;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;
+ background:rgba(224,49,49,.12);color:var(--red)}
+.error-state b{display:block;font-size:17px;margin-bottom:5px}
+.error-state p{color:var(--label2);font-size:14px;max-width:440px;margin:0 auto 18px}
+body.busy .btn[data-action],body.busy .switch{pointer-events:none;opacity:.55}
+.cmdk-overlay{align-items:flex-start;padding-top:12dvh}
+.cmdk{width:100%;max-width:560px;border-radius:22px;overflow:hidden;background:var(--sheet-bg);
+ backdrop-filter:blur(30px) saturate(190%);border:1px solid var(--glass-edge-lo);
+ box-shadow:0 30px 70px rgba(10,20,50,.35),inset 0 1px 0 var(--glass-edge);animation:sheetIn .3s var(--spring)}
+.cmdk input{width:100%;padding:17px 20px;border:0;outline:none;background:none;font-size:16px;color:var(--label);
+ border-bottom:1px solid var(--hairline)}
+.cmdk-list{max-height:46dvh;overflow-y:auto;padding:8px}
+.cmdk-item{display:flex;align-items:center;gap:12px;width:100%;padding:11px 13px;border-radius:13px;
+ font-weight:650;font-size:14.5px;text-align:start;color:var(--label)}
+.cmdk-item small{margin-inline-start:auto;color:var(--label3);font-weight:600}
+.cmdk-item.sel{background:var(--seg-bg)}
+.cmdk-foot{padding:10px 16px;border-top:1px solid var(--hairline);font-size:12px;color:var(--label3);
+ display:flex;gap:16px;flex-wrap:wrap}
+.kbd-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--hairline);font-size:14px}
+.kbd-row:last-child{border-bottom:0}
+kbd.key{font-family:inherit;font-size:12px;font-weight:750;padding:3px 9px;border-radius:7px;
+ background:var(--field-bg);border:1px solid var(--hairline);border-bottom-width:2px;white-space:nowrap}
+@media(max-width:1120px){.grid.stats{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:820px){.topbar .seg{display:none}.cmdk-btn{min-width:0}.cmdk-btn .cmdk-label,.cmdk-btn kbd{display:none}
+ .topbar{padding-top:8px}.grid.stats{grid-template-columns:repeat(2,1fr)}}
+
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 </head>
@@ -293,6 +379,8 @@ const P={
  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
  key:'<circle cx="8" cy="15.5" r="4.5"/><path d="m11.2 12.3 8.3-8.3M16.5 7.5l3 3M13.8 10.2l2.4 2.4"/>',
  terminal:'<rect x="3" y="4.5" width="18" height="15" rx="2.6"/><path d="m7 9.5 3.5 3L7 15.5M12.5 16h5"/>',
+ panel:'<rect x="3.5" y="4" width="17" height="16" rx="2.6"/><path d="M9.5 4v16"/>',
+ cmd:'<path d="M9 9V5.5A2.5 2.5 0 1 1 11.5 3h1A2.5 2.5 0 0 1 15 5.5V9h3.5A2.5 2.5 0 1 1 21 11.5v1A2.5 2.5 0 0 1 18.5 15H15v3.5A2.5 2.5 0 1 1 12.5 21h-1A2.5 2.5 0 0 1 9 18.5V15H5.5A2.5 2.5 0 1 1 3 12.5v-1A2.5 2.5 0 0 1 5.5 9H9Z"/>',
  wifi:'<path d="M2.5 9.5a15 15 0 0 1 19 0M5.5 13a10.5 10.5 0 0 1 13 0M8.6 16.4a6 6 0 0 1 6.8 0M12 20h.01"/>'
 };
 const icon=(n,cls)=>`<svg class="ic ${cls||''}" viewBox="0 0 24 24" aria-hidden="true">${P[n]||''}</svg>`;
@@ -365,7 +453,29 @@ fa:{appName:"ProNet",adminPanel:"پنل مدیریت",loginTitle:"ورود مد�
  auditHint:"هر تغییر مدیریتی در همان تراکنش ثبت می‌شود",usageHint:"از تجمیع روزانه نودها",
  settingsHint:"اتصال، محدودیت‌ها و ظاهر پنل",nodesHint2:"سرورهای خروجی و سلامت آن‌ها",
  configsHint:"کانفیگ‌هایی که در فید کاربران می‌آیند",usersHint2:"وضعیت دسترسی، سقف و دستگاه‌ها",
- dashHint:"نمای کلی سرویس در یک نگاه"},
+ dashHint:"نمای کلی سرویس در یک نگاه",
+ grpOverview:"نمای کلی",grpManage:"مدیریت",grpMonitor:"پایش",grpSystem:"سیستم",
+ collapseSidebar:"جمع‌کردن منو",expandSidebar:"بازکردن منو",searchPalette:"جست‌وجو یا دستور…",
+ paletteHint:"برای جابه‌جایی سریع بین بخش‌ها و دستورها",noResults:"نتیجه‌ای نیست",
+ expiredSubs:"اشتراک منقضی",revokedSubs:"اشتراک لغوشده",activeSubs:"اشتراک فعال",
+ onlineDevices:"دستگاه آنلاین",devicesOnlineHint:"مشاهده در ۱۵ دقیقه اخیر",
+ traffic30:"ترافیک ۳۰ روز",trafficTotal:"ترافیک کل",subStates:"وضعیت اشتراک‌ها",
+ pendingActions:"اقدام‌های در انتظار",apiHealth:"سلامت API",apiLatency:"زمان پاسخ",
+ errorRate:"نرخ خطا",notMeasured:"در بک‌اند اندازه‌گیری نمی‌شود",unavailable:"در دسترس نیست",
+ nodeOfflineAlert:"نود آفلاین است",nodeStaleAlert:"نود کم‌تحرک است",
+ pendingChangesAlert:"تغییر اعمال‌نشده در انتظار تأیید نود",driftAlert:"نسخه کانفیگ نود عقب است",
+ allClear:"همه‌چیز سالم است؛ اقدام در انتظاری نیست.",retry:"تلاش دوباره",
+ loadErrorTitle:"داده‌ها بارگذاری نشد",loadErrorSub:"اتصال به بک‌اند برقرار نشد. آدرس API و وضعیت سرور را بررسی کنید و دوباره تلاش کنید.",
+ perPage:"در هر صفحه",pageOf:"صفحه",prevPage:"قبلی",nextPage:"بعدی",showing:"نمایش",
+ allStates:"همه وضعیت‌ها",allHealth:"همه سلامت‌ها",searchNodes:"جست‌وجوی نود…",
+ rotateNodeKey:"چرخش کلید",rotateNodeKeyQ:"کلید این نود چرخانده شود؟",
+ rotateNodeKeySub:"کلید قبلی فوراً از کار می‌افتد و نود تا وقتی کلید جدید را نگیرد وصل نمی‌شود.",
+ newNodeKey:"کلید جدید نود",rbacTitle:"نقش‌ها و دسترسی",
+ rbacNote:"بک‌اند فعلی یک حساب مدیر دارد و نقش‌بندی (RBAC) ندارد؛ همه عملیات مدیر در گزارش رویدادها ثبت می‌شود. نقش‌های جدا وقتی اضافه می‌شوند که بک‌اند آن‌ها را پشتیبانی کند.",
+ shortcuts:"میان‌برهای صفحه‌کلید",scPalette:"پالت دستور",scSearch:"تمرکز روی جست‌وجوی بخش",scClose:"بستن پنجره",
+ goSection:"رفتن به بخش",cmdRefresh:"بازنشانی داده‌ها",cmdTheme:"تغییر تم",cmdLang:"تغییر زبان",
+ statsSource:"آمار از endpoint واقعی بک‌اند",statsDemo:"آمار از داده نمونه محاسبه شده",
+ generatedAt:"تولیدشده در",sortAsc:"صعودی",sortDesc:"نزولی"},
 en:{appName:"ProNet",adminPanel:"Admin panel",loginTitle:"Admin sign in",loginSub:"Sign in to manage users, configs and nodes",
  username:"Username",password:"Password",apiBase:"API base URL",apiBaseHint:"Default: same origin (/api/v1)",
  signIn:"Sign in",signingIn:"Signing in…",or:"or",demoEnter:"Enter Demo mode",
@@ -432,7 +542,29 @@ en:{appName:"ProNet",adminPanel:"Admin panel",loginTitle:"Admin sign in",loginSu
  auditHint:"Every admin change is logged in the same transaction",usageHint:"From daily node aggregation",
  settingsHint:"Connection, limits and panel appearance",nodesHint2:"Exit servers and their health",
  configsHint:"Configs served in user feeds",usersHint2:"Access state, caps and devices",
- dashHint:"The whole service at a glance"}
+ dashHint:"The whole service at a glance",
+ grpOverview:"Overview",grpManage:"Manage",grpMonitor:"Monitor",grpSystem:"System",
+ collapseSidebar:"Collapse sidebar",expandSidebar:"Expand sidebar",searchPalette:"Search or command…",
+ paletteHint:"Jump between sections and run commands",noResults:"No results",
+ expiredSubs:"Expired subscriptions",revokedSubs:"Revoked subscriptions",activeSubs:"Active subscriptions",
+ onlineDevices:"Online devices",devicesOnlineHint:"Seen in the last 15 minutes",
+ traffic30:"Traffic, 30 days",trafficTotal:"Total traffic",subStates:"Subscription states",
+ pendingActions:"Pending actions",apiHealth:"API health",apiLatency:"Response time",
+ errorRate:"Error rate",notMeasured:"Not measured by the backend",unavailable:"Unavailable",
+ nodeOfflineAlert:"Node is offline",nodeStaleAlert:"Node is stale",
+ pendingChangesAlert:"unacked changes waiting for the node",driftAlert:"Node config version is behind",
+ allClear:"All clear; nothing is waiting.",retry:"Retry",
+ loadErrorTitle:"Could not load data",loadErrorSub:"The backend could not be reached. Check the API URL and server status, then try again.",
+ perPage:"per page",pageOf:"Page",prevPage:"Prev",nextPage:"Next",showing:"Showing",
+ allStates:"All states",allHealth:"All health",searchNodes:"Search nodes…",
+ rotateNodeKey:"Rotate node key",rotateNodeKeyQ:"Rotate this node's key?",
+ rotateNodeKeySub:"The old key dies immediately and the node cannot connect until it gets the new key.",
+ newNodeKey:"New node key",rbacTitle:"Roles & access",
+ rbacNote:"The backend currently has a single admin account and no role-based access control; every admin action is written to the audit log. Separate roles will be added when the backend supports them.",
+ shortcuts:"Keyboard shortcuts",scPalette:"Command palette",scSearch:"Focus section search",scClose:"Close dialog",
+ goSection:"Go to section",cmdRefresh:"Refresh data",cmdTheme:"Toggle theme",cmdLang:"Toggle language",
+ statsSource:"Stats from the real backend endpoint",statsDemo:"Stats computed from sample data",
+ generatedAt:"Generated at",sortAsc:"ascending",sortDesc:"descending"}
 };
 const PROTOCOLS=["vless","vmess","trojan","ss","wireguard","hysteria2"];
 const SECTIONS=["dashboard","users","configs","nodes","usage","audit","settings"];
@@ -447,8 +579,14 @@ const S={
  mode:null, token:null, username:null, sessionEnds:null,
  section:"dashboard", loading:false,
  data:{users:[],configs:[],nodes:[],daily:[],audit:[],devices:{},nodeUsage:{}},
- ui:{userSearch:"",configSearch:"",configCountry:"",configProtocol:"",auditFilter:"",
-     chartDays:30,usageMode:"daily",expandedUser:null,health:null}
+ ui:{userSearch:"",userState:"",configSearch:"",configCountry:"",configProtocol:"",auditFilter:"",
+     nodeSearch:"",nodeHealth:"",
+     chartDays:30,usageMode:"daily",expandedUser:null,health:null,
+     rail:store.get("rail","0")==="1",closedGroups:{},
+     page:{users:1,configs:1,nodes:1,audit:1},pageSize:10,
+     sort:{users:{key:"created_at",dir:-1},configs:{key:"sort_order",dir:1},
+           nodes:{key:"name",dir:1},audit:{key:"created_at",dir:-1}}},
+ stats:null,loadError:null,apiLatency:null
 };
 const t=k=>(STR[S.lang]&&STR[S.lang][k])||STR.en[k]||k;
 const $=s=>document.querySelector(s);
@@ -490,13 +628,38 @@ async function api(path,opts){opts=opts||{};const ctl=new AbortController();cons
    err.status=r.status;err.code=data&&data.error&&data.error.code;throw err}
   return data;
  }finally{clearTimeout(to)}}
-async function loadReal(){S.loading=true;render();
- try{const[users,configs,nodes,usage,audit]=await Promise.all([
+async function loadReal(){S.loading=true;S.loadError=null;render();
+ try{const t0=performance.now();
+  const[users,configs,nodes,usage,audit,stats,health]=await Promise.all([
    api("/admin/users"),api("/admin/configs"),api("/admin/nodes"),
-   api("/admin/usage?days=366"),api("/admin/audit-log?limit=100")]);
+   api("/admin/usage?days=366"),api("/admin/audit-log?limit=200"),
+   api("/admin/stats").catch(()=>null),api("/health").catch(()=>null)]);
+  S.apiLatency=Math.round(performance.now()-t0);
+  S.ui.health=health?{ok:true,service:health.service,version:health.version}:{ok:false,error:"unreachable"};
   S.data.users=users.users||[];S.data.configs=configs.configs||[];S.data.nodes=nodes.nodes||[];
   S.data.daily=usage.daily||[];S.data.audit=audit.entries||[];S.data.devices={};S.data.nodeUsage={};
- }finally{S.loading=false;render()}}
+  S.stats=stats||computeStats();
+ }catch(e){S.loadError=e.message||"unreachable"}
+ finally{S.loading=false;render()}}
+function computeStats(){const d=S.data,now=Math.floor(Date.now()/1000);
+ const st=k=>d.users.filter(u=>u.state===k).length;
+ const allDevices=Object.values(d.devices).flat();
+ const todayStart=now-(now%86400);
+ const sum=(from)=>d.daily.filter(r=>r.day_start>=from)
+   .reduce((a,r)=>a+(r.upload_bytes||0)+(r.download_bytes||0),0);
+ return{generated_at:now,
+  users:{total:d.users.length,active:st("active"),expired:st("expired"),revoked:st("revoked")},
+  devices:{total:d.users.reduce((a,u)=>a+(u.device_count||0),0),
+   online:allDevices.filter(x=>!x.revoked_at&&x.last_seen_at&&now-x.last_seen_at<900).length,
+   revoked:allDevices.filter(x=>x.revoked_at).length,online_window_seconds:900},
+  nodes:{total:d.nodes.length,
+   online:d.nodes.filter(n=>nodeHealth(n)==="on").length,
+   stale:d.nodes.filter(n=>nodeHealth(n)==="stale").length,
+   offline:d.nodes.filter(n=>nodeHealth(n)==="off").length,
+   pending_changes:d.nodes.reduce((a,n)=>a+(n.pending_changes||0),0)},
+  configs:{total:d.configs.length,enabled:d.configs.filter(c=>c.enabled).length},
+  usage:{today_bytes:sum(todayStart),last_30d_bytes:sum(todayStart-29*86400),total_bytes:sum(0)},
+  alerts:{cap_alerts:capAlerts().length}}}
 /* ================= demo data ================= */
 function demoData(){const now=Math.floor(Date.now()/1000),day=86400;
  const cap=n=>Math.round(n*GIB);
@@ -518,7 +681,7 @@ function demoData(){const now=Math.floor(Date.now()/1000),day=86400;
  users.forEach(u=>{if(!devices[u.id])devices[u.id]=Array.from({length:u.device_count},(_,i)=>(
   {device_id:"dev_"+u.id.slice(4,8)+i,name:["Android phone","iPhone","Windows PC","Tablet"][i%4],
    platform:["android","ios","windows","android"][i%4],created_at:u.created_at+i*day,
-   last_seen_at:now-(i+1)*5400,revoked_at:null,token_rotated_at:null}))});
+   last_seen_at:now-(i+1)*420,revoked_at:null,token_rotated_at:null}))});
  const configs=[
   {id:"cfg_01",name:"Frankfurt 1",protocol:"vless",share_link:"vless://sample@example.invalid:443#Frankfurt-1",country:"DE",city:"Frankfurt",enabled:true,sort_order:1,created_at:now-40*day},
   {id:"cfg_02",name:"Frankfurt 2",protocol:"vless",share_link:"vless://sample@example.invalid:443#Frankfurt-2",country:"DE",city:"Frankfurt",enabled:true,sort_order:2,created_at:now-40*day},
@@ -547,7 +710,7 @@ function demoData(){const now=Math.floor(Date.now()/1000),day=86400;
   {id:97,actor_type:"device",actor_id:"dev_m4n5o6",action:"device.revoked",target_type:"device",target_id:"dev_m4n5o6",details:{},created_at:now-5*day}];
  return{users,configs,nodes,daily,audit,devices,nodeUsage}}
 function enterDemo(){S.mode="demo";S.username="admin (demo)";S.token=null;S.sessionEnds=null;
- S.data=demoData();S.section=(location.hash.replace("#/","")||"dashboard");
+ S.data=demoData();S.stats=computeStats();S.loadError=null;S.apiLatency=null;S.section=(location.hash.replace("#/","")||"dashboard");
  if(!SECTIONS.includes(S.section))S.section="dashboard";render()}
 function pushAudit(action,targetType,targetId,details){if(S.mode!=="demo")return;
  S.data.audit.unshift({id:(S.data.audit[0]?S.data.audit[0].id:0)+1,actor_type:"admin",actor_id:"admin",
@@ -565,7 +728,6 @@ function confirmDialog(title,sub,btnLabel,danger,onOk){openModal(`
  <div class="sheet-actions"><button class="btn glassbtn" data-action="close-modal">${t("cancel")}</button>
  <button class="btn ${danger?"danger":"primary"}" id="confirm-ok">${esc(btnLabel)}</button></div>`,
  root=>{root.querySelector("#confirm-ok").onclick=()=>{closeModal();onOk()}})}
-document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
 /* ================= shared bits ================= */
 function stateBadge(st){const map={active:["green","active"],expired:["amber","expired"],revoked:["red","revoked"]};
  const m=map[st]||["grey",st];return `<span class="badge ${m[0]}"><span class="dot"></span>${esc(t(m[1])||st)}</span>`}
@@ -658,49 +820,99 @@ function renderLogin(){$("#app").innerHTML=`
    await loadReal();
   }catch(err){loginError=err.status===401?"badCreds":"unreachable";renderLogin()}})}
 /* ================= shell ================= */
+const NAV_GROUPS=[["grpOverview",["dashboard"]],["grpManage",["users","configs","nodes"]],
+ ["grpMonitor",["usage","audit"]],["grpSystem",["settings"]]];
+function navBadge(sec){const st=S.stats;if(!st)return"";
+ if(sec==="nodes"&&st.nodes.offline)return `<span class="nav-badge">${fmtNum(st.nodes.offline)}</span>`;
+ if(sec==="usage"&&st.alerts.cap_alerts)return `<span class="nav-badge amber">${fmtNum(st.alerts.cap_alerts)}</span>`;
+ if(sec==="users")return `<span class="nav-badge grey">${fmtNum(st.users.total)}</span>`;
+ if(sec==="configs")return `<span class="nav-badge grey">${fmtNum(st.configs.enabled)}/${fmtNum(st.configs.total)}</span>`;
+ return""}
 function render(){applyLang();applyTheme();
  if(!S.mode){renderLogin();return}
  const sec=S.section;
- const nav=SECTIONS.map(s=>`<button class="nav-item ${s===sec?"on":""}" data-action="nav" data-v="${s}">${icon(NAV_ICON[s])}<span>${t(s)}</span></button>`).join("");
- const bottom=SECTIONS.map(s=>`<button class="${s===sec?"on":""}" data-action="nav" data-v="${s}">${icon(NAV_ICON[s])}<span>${t(s).split(" ")[0]}</span></button>`).join("");
+ const nav=NAV_GROUPS.map(([g,items])=>`<div class="side-group ${S.ui.closedGroups[g]?"closed":""}">
+   <button class="side-group-head" data-action="toggle-group" data-v="${g}"
+     aria-expanded="${!S.ui.closedGroups[g]}">${t(g)}<span class="chev ${S.ui.closedGroups[g]?"":"open"}">${icon("chev","sm")}</span></button>
+   <div class="side-group-items">${items.map(x=>
+     `<button class="nav-item ${x===sec?"on":""}" data-action="nav" data-v="${x}"
+       ${x===sec?'aria-current="page"':""} title="${t(x)}">${icon(NAV_ICON[x])}<span>${t(x)}</span>${navBadge(x)}</button>`).join("")}
+   </div></div>`).join("");
+ const bottom=SECTIONS.map(x=>`<button class="${x===sec?"on":""}" data-action="nav" data-v="${x}">${icon(NAV_ICON[x])}<span>${t(x).split(" ")[0]}</span></button>`).join("");
  const hints={dashboard:"dashHint",users:"usersHint2",configs:"configsHint",nodes:"nodesHint2",usage:"usageHint",audit:"auditHint",settings:"settingsHint"};
- $("#app").innerHTML=`<div class="shell">
+ const grp=NAV_GROUPS.find(([,items])=>items.includes(sec));
+ $("#app").innerHTML=`<a class="skip-link" href="#section">${t(sec)}</a><div class="shell ${S.ui.rail?"rail":""}">
   <aside class="sidebar">
    <div class="side-brand"><div class="logo-mark">${icon("shield")}</div>
-    <div><b>${t("appName")}</b><span>${t("adminPanel")}</span></div></div>
-   ${nav}
+    <div><b>${t("appName")}</b><span>${t("adminPanel")}</span></div>
+    <button class="iconbtn collapse-btn" data-action="toggle-rail"
+      title="${S.ui.rail?t("expandSidebar"):t("collapseSidebar")}"
+      aria-label="${S.ui.rail?t("expandSidebar"):t("collapseSidebar")}">${icon("panel","sm")}</button></div>
+   <nav aria-label="${t("adminPanel")}">${nav}</nav>
    <div class="side-foot">
     <div class="tiny" style="padding:0 10px 8px">${esc(S.username||"")} · ${S.mode==="demo"?t("demoMode"):t("realMode")}</div>
-    <button class="nav-item" data-action="logout">${icon("logout")}<span>${t("logout")}</span></button>
+    <button class="nav-item" data-action="logout" title="${t("logout")}">${icon("logout")}<span>${t("logout")}</span></button>
    </div>
   </aside>
   <main class="main">
-   <div class="topbar"><div style="margin-inline-end:auto"><h2>${t(sec)}</h2>
-     <div class="tiny">${t(hints[sec])}</div></div>
+   <div class="topbar"><div style="margin-inline-end:auto">
+     <div class="crumbs">${t("appName")} · ${grp?t(grp[0]):""}</div>
+     <h2>${t(sec)}</h2><div class="tiny">${t(hints[sec])}</div></div>
+    <button class="cmdk-btn" data-action="palette" aria-label="${t("searchPalette")}">
+     ${icon("search","sm")}<span class="cmdk-label">${t("searchPalette")}</span><kbd>Ctrl K</kbd></button>
     ${langSeg()}
     <button class="iconbtn" data-action="refresh" title="${t("refresh")}" aria-label="${t("refresh")}">${icon("refresh","sm")}</button>
     <button class="iconbtn hide-mobile" data-action="logout" title="${t("logout")}" aria-label="${t("logout")}">${icon("logout","sm")}</button>
    </div>
    ${S.mode==="demo"?`<div class="demo-banner">${icon("alert","sm")}<span>${t("demoBanner")}</span></div>`:""}
-   <div id="section">${S.loading?skeleton():sectionHtml(sec)}</div>
+   <div id="section" tabindex="-1">${S.loading?skeleton():S.loadError?errorState():sectionHtml(sec)}</div>
   </main>
   <nav class="bottom-nav">${bottom}</nav>
  </div>`;
  bindSection(sec)}
+function errorState(){return `<div class="card glass error-state">
+ <div class="ic-wrap">${icon("alert")}</div><b>${t("loadErrorTitle")}</b>
+ <p>${t("loadErrorSub")}${S.loadError?` <span class="mono">(${esc(S.loadError)})</span>`:""}</p>
+ <button class="btn primary" data-action="refresh">${icon("refresh","sm")} ${t("retry")}</button></div>`}
 function sectionHtml(sec){return {dashboard:dashboardHtml,users:usersHtml,configs:configsHtml,
  nodes:nodesHtml,usage:usageHtml,audit:auditHtml,settings:settingsHtml}[sec]()}
 /* ================= dashboard ================= */
-function dashboardHtml(){const d=S.data;
- const active=d.users.filter(u=>u.state==="active").length;
- const devices=d.users.reduce((a,u)=>a+(u.device_count||0),0);
- const online=d.nodes.filter(n=>nodeHealth(n)==="on").length;
- const today=d.users.reduce((a,u)=>a+(u.used_today_bytes||0),0);
+function donut(st){const parts=[[st.users.active,"#2f9e44","activeSubs"],
+  [st.users.expired,"#e8890c","expiredSubs"],[st.users.revoked,"#e03131","revokedSubs"]];
+ const total=Math.max(1,st.users.total),R=52,C=2*Math.PI*R;let off=0;
+ const arcs=parts.map(([v,color])=>{const len=C*v/total;
+  const el=`<circle cx="70" cy="70" r="${R}" fill="none" stroke="${color}" stroke-width="17"
+   stroke-dasharray="${Math.max(0,len-2)} ${C-len+2}" stroke-dashoffset="${-off}"
+   transform="rotate(-90 70 70)" stroke-linecap="butt"/>`;off+=len;return el}).join("");
+ return `<div class="donut-wrap"><svg width="140" height="140" viewBox="0 0 140 140" role="img"
+   aria-label="${t("subStates")}: ${fmtNum(st.users.active)} ${t("active")}">
+   <circle cx="70" cy="70" r="${R}" fill="none" stroke="var(--usage-track)" stroke-width="17"/>${arcs}
+   <text x="70" y="67" text-anchor="middle" font-size="24" font-weight="800" fill="var(--label)">${fmtNum(st.users.total)}</text>
+   <text x="70" y="86" text-anchor="middle" font-size="10.5" fill="var(--label2)">${t("totalUsers")}</text></svg>
+  <div class="donut-legend">${parts.map(([v,color,k])=>
+   `<span><i style="background:${color}"></i>${t(k)} · <b>${fmtNum(v)}</b></span>`).join("")}</div></div>`}
+function pendingAlerts(){const out=[];
+ S.data.nodes.forEach(n=>{const h=nodeHealth(n);
+  if(h==="off")out.push(["server","red",`${n.name} — ${t("nodeOfflineAlert")}`,`${t("heartbeat")}: ${fmtAgo(n.last_seen_at)}`,"nodes"]);
+  else if(h==="stale")out.push(["server","amber",`${n.name} — ${t("nodeStaleAlert")}`,`${t("heartbeat")}: ${fmtAgo(n.last_seen_at)}`,"nodes"]);
+  if(n.pending_changes)out.push(["clock","amber",`${n.name} — ${fmtNum(n.pending_changes)} ${t("pendingChangesAlert")}`,"","nodes"]);
+  if(n.config_drift)out.push(["sliders","amber",`${n.name} — ${t("driftAlert")}`,"","nodes"])});
+ capAlerts().forEach(u=>{const p=capPct(u);
+  out.push(["activity",p>=100?"red":"amber",`${u.id} — ${fmtNum(p)}٪ ${t("ofCap")}`,
+   `${fmtBytes(u.used_today_bytes)} / ${fmtBytes(u.daily_cap_bytes)}`,"usage"])});
+ return out}
+function dashboardHtml(){const d=S.data,st=S.stats||computeStats();
  const stats=[
-  ["users","tint-blue",fmtNum(d.users.length),t("totalUsers"),fmtNum(active)+" "+t("activeUsers")+" · "+t("usersHint")],
-  ["phone","tint-violet",fmtNum(devices),t("devices"),t("devicesHint")],
-  ["server","tint-green",fmtNum(online)+" / "+fmtNum(d.nodes.length),t("nodesOnline"),t("nodesHint")],
-  ["activity","tint-amber",fmtBytes(today),t("usageToday"),t("todayHint")]];
+  ["users","tint-blue",fmtNum(st.users.total),t("totalUsers"),
+   `${fmtNum(st.users.active)} ${t("active")} · ${fmtNum(st.users.expired)} ${t("expired")} · ${fmtNum(st.users.revoked)} ${t("revoked")}`],
+  ["phone","tint-violet",fmtNum(st.devices.online)+" / "+fmtNum(st.devices.total),t("onlineDevices"),t("devicesOnlineHint")],
+  ["server","tint-green",fmtNum(st.nodes.online)+" / "+fmtNum(st.nodes.total),t("nodesOnline"),
+   `${fmtNum(st.nodes.stale)} ${t("stale")} · ${fmtNum(st.nodes.offline)} ${t("offline")}`],
+  ["activity","tint-amber",fmtBytes(st.usage.today_bytes),t("usageToday"),
+   `${t("traffic30")}: ${fmtBytes(st.usage.last_30d_bytes)}`]];
  const rows=dailyTotals(S.ui.chartDays);
+ const alerts=pendingAlerts();
+ const h=S.ui.health;
  return `<div class="grid stats">${stats.map(([ic,tint,num,lbl,hint])=>`
   <div class="stat-card glass"><div class="ic-wrap ${tint}">${icon(ic)}</div>
    <div class="num">${num}</div><div class="lbl">${lbl}</div><div class="hint">${hint}</div></div>`).join("")}</div>
@@ -708,29 +920,82 @@ function dashboardHtml(){const d=S.data;
   <div class="card glass"><div class="card-head"><h3>${t("usageChart")}</h3>
    <div class="seg">${[7,30].map(n=>`<button data-action="chart-days" data-v="${n}" class="${S.ui.chartDays===n?"on":""}">${fmtNum(n)} ${t("day")}</button>`).join("")}</div></div>
    ${barChart(rows,r=>fmtDate(r.day_start))}</div>
-  <div class="card glass"><div class="card-head"><h3>${t("capAlerts")}</h3>
-   <button class="btn ghost sm" data-action="nav" data-v="usage">${t("viewAll")}</button></div>
-   ${alertsHtml(5)}</div>
+  <div class="card glass"><div class="card-head"><h3>${t("subStates")}</h3></div>${donut(st)}
+   <div class="tiny" style="margin-top:12px">${S.mode==="demo"?t("statsDemo"):t("statsSource")} · ${t("generatedAt")} ${fmtAgo(st.generated_at)}</div></div>
  </div>
  <div class="grid half" style="margin-top:16px">
+  <div class="card glass"><div class="card-head"><h3>${t("pendingActions")}</h3>
+   ${alerts.length?`<span class="badge amber">${fmtNum(alerts.length)}</span>`:""}</div>
+   ${alerts.length?alerts.slice(0,7).map(([ic,color,title,sub,sec])=>`
+    <div class="alert-item"><span class="ic-wrap" style="background:${color==="red"?"rgba(224,49,49,.12)":"rgba(232,137,12,.14)"};color:var(--${color==="red"?"red":"amber"})">${icon(ic,"sm")}</span>
+     <div style="flex:1;min-width:0"><b style="font-size:14px">${esc(title)}</b>
+      ${sub?`<div class="tiny">${esc(sub)}</div>`:""}</div>
+     <button class="btn ghost sm" data-action="nav" data-v="${sec}">${t("viewAll")}</button></div>`).join("")
+    :`<p class="small muted" style="padding:8px 0">${icon("check","sm")} ${t("allClear")}</p>`}
+   <div class="list-row" style="margin-top:6px"><span class="muted" style="flex:1">${t("apiHealth")}</span>
+    ${S.mode==="demo"?`<span class="badge grey">${t("demoMode")} · ${t("sampleData")}</span>`
+     :h&&h.ok?`<span class="badge green"><span class="dot"></span>${t("healthy")}${S.apiLatency!=null?" · "+fmtNum(S.apiLatency)+" ms":""}</span>`
+     :`<span class="badge red"><span class="dot"></span>${t("unhealthy")}</span>`}</div>
+   <div class="list-row"><span class="muted" style="flex:1">${t("errorRate")}</span>
+    <span class="tiny">${t("notMeasured")}</span></div>
+   <div class="list-row"><span class="muted" style="flex:1">${t("trafficTotal")}</span>
+    <b>${fmtBytes(st.usage.total_bytes)}</b></div>
+  </div>
   <div class="card glass"><div class="card-head"><h3>${t("nodeHealth")}</h3>
    <button class="btn ghost sm" data-action="nav" data-v="nodes">${t("viewAll")}</button></div>
    ${d.nodes.length?d.nodes.map(n=>nodeRow(n,true)).join(""):emptyState("server",t("noNodes"),t("noNodesSub"))}</div>
-  <div class="card glass"><div class="card-head"><h3>${t("recentAudit")}</h3>
+ </div>
+ <div class="card glass" style="margin-top:16px"><div class="card-head"><h3>${t("recentAudit")}</h3>
    <button class="btn ghost sm" data-action="nav" data-v="audit">${t("viewAll")}</button></div>
-   ${d.audit.length?d.audit.slice(0,5).map(auditRow).join(""):emptyState("list",t("noAudit"),t("noAuditSub"))}</div>
- </div>`}
+   ${d.audit.length?d.audit.slice(0,5).map(auditRow).join(""):emptyState("list",t("noAudit"),t("noAuditSub"))}</div>`}
+
+
+/* ================= table helpers: sort + pagination ================= */
+function sortRows(rows,sec){const {key,dir}=S.ui.sort[sec];
+ return rows.slice().sort((a,b)=>{let x=a[key],y=b[key];
+  if(key==="health"){x=nodeHealth(a);y=nodeHealth(b)}
+  if(key==="usage"){x=S.data.nodeUsage[a.id]||0;y=S.data.nodeUsage[b.id]||0}
+  if(x==null)x="";if(y==null)y="";
+  return (typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y)))*dir})}
+function thSort(sec,key,label,style){const cur=S.ui.sort[sec];const on=cur.key===key;
+ return `<th class="sortable" ${style?`style="${style}"`:""} aria-sort="${on?(cur.dir>0?"ascending":"descending"):"none"}">
+  <button data-action="sort" data-sec="${sec}" data-v="${key}" style="font:inherit;color:inherit;font-weight:700"
+   title="${label} (${on&&cur.dir>0?t("sortAsc"):t("sortDesc")})">${label}${on?`<span class="sort-arrow">${cur.dir>0?"▲":"▼"}</span>`:""}</button></th>`}
+function paginate(rows,sec){const size=S.ui.pageSize;
+ const pages=Math.max(1,Math.ceil(rows.length/size));
+ if(S.ui.page[sec]>pages)S.ui.page[sec]=pages;
+ const page=S.ui.page[sec];
+ return{rows:rows.slice((page-1)*size,page*size),page,pages,total:rows.length}}
+function pagerHtml(sec,pg){if(pg.total<=S.ui.pageSize&&pg.pages===1)
+  return `<div class="pager"><span>${t("showing")} ${fmtNum(pg.total)}</span></div>`;
+ const nums=[];for(let i=1;i<=pg.pages;i++)
+  if(i===1||i===pg.pages||Math.abs(i-pg.page)<=1)nums.push(i);
+ const btns=[];let last=0;
+ nums.forEach(i=>{if(i-last>1)btns.push("<span>…</span>");
+  btns.push(`<button data-action="page" data-sec="${sec}" data-v="${i}" class="${i===pg.page?"on":""}"
+    aria-current="${i===pg.page?"page":"false"}">${fmtNum(i)}</button>`);last=i});
+ return `<div class="pager"><span>${t("showing")} ${fmtNum(Math.min(pg.total,(pg.page-1)*S.ui.pageSize+1))}–${fmtNum(Math.min(pg.total,pg.page*S.ui.pageSize))} / ${fmtNum(pg.total)}</span>
+  <span class="spacer"></span>
+  <label>${t("perPage")} <select class="input" data-pagesize aria-label="${t("perPage")}">
+   ${[10,25,50].map(n=>`<option value="${n}" ${S.ui.pageSize===n?"selected":""}>${fmtNum(n)}</option>`).join("")}</select></label>
+  <button data-action="page" data-sec="${sec}" data-v="${pg.page-1}" ${pg.page<=1?"disabled":""}>${t("prevPage")}</button>
+  ${btns.join("")}
+  <button data-action="page" data-sec="${sec}" data-v="${pg.page+1}" ${pg.page>=pg.pages?"disabled":""}>${t("nextPage")}</button></div>`}
 
 /* ================= users ================= */
 function usersHtml(){const q=S.ui.userSearch.trim().toLowerCase();
- const list=S.data.users.filter(u=>!q||u.id.toLowerCase().includes(q)||u.state.includes(q));
+ const filtered=S.data.users.filter(u=>(!q||u.id.toLowerCase().includes(q)||u.state.includes(q))
+  &&(!S.ui.userState||u.state===S.ui.userState));
+ const pg=paginate(sortRows(filtered,"users"),"users");const list=pg.rows;
  return `<div class="toolbar"><div class="search-box">${icon("search","sm")}
    <input class="input" id="user-search" placeholder="${t("searchUsers")}" value="${esc(S.ui.userSearch)}"></div>
-   <span class="small muted">${fmtNum(list.length)} ${t("totalUsers")} · ${fmtNum(S.data.users.filter(u=>u.state==="active").length)} ${t("activeUsers")}</span></div>
+  <select class="input" id="user-state" aria-label="${t("state")}"><option value="">${t("allStates")}</option>
+   ${["active","expired","revoked"].map(x=>`<option value="${x}" ${S.ui.userState===x?"selected":""}>${t(x)}</option>`).join("")}</select>
+   <span class="small muted">${fmtNum(pg.total)} ${t("totalUsers")} · ${fmtNum(S.data.users.filter(u=>u.state==="active").length)} ${t("activeUsers")}</span></div>
  <div class="card glass" style="padding:10px 16px"><div class="table-wrap"><table>
-  <thead><tr><th>${t("user")}</th><th>${t("state")}</th><th>${t("capUsage")}</th><th>${t("expiry")}</th><th>${t("deviceCount")}</th><th style="text-align:end">${t("actions")}</th></tr></thead>
+  <thead><tr>${thSort("users","id",t("user"))}${thSort("users","state",t("state"))}${thSort("users","used_today_bytes",t("capUsage"))}${thSort("users","subscription_ends_at",t("expiry"))}${thSort("users","device_count",t("deviceCount"))}<th style="text-align:end">${t("actions")}</th></tr></thead>
   <tbody>${list.length?list.map(userRow).join(""):`<tr><td colspan="6">${emptyState("users",t("noUsers"),t("noUsersSub"))}</td></tr>`}</tbody>
- </table></div></div>`}
+ </table></div>${pagerHtml("users",pg)}</div>`}
 function userRow(u){const open=S.ui.expandedUser===u.id;
  let row=`<tr><td><b class="mono">${esc(u.id)}</b><div class="tiny">${t("created")}: ${fmtDate(u.created_at)}</div></td>
   <td>${stateBadge(u.state)}</td><td>${capBar(u)}</td>
@@ -766,10 +1031,10 @@ async function ensureDevices(userId){if(S.data.devices[userId])return;
   S.data.devices[userId]=r.devices||[]}catch(e){S.data.devices[userId]=[];toast(t("loadFail"),"err")}
  render()}
 function findUser(id){return S.data.users.find(u=>u.id===id)}
-async function mutate(fn,demoFn,successMsg){try{
-  if(S.mode==="demo"){demoFn();toast(successMsg+" — "+t("demoAction"));render();return}
+async function mutate(fn,demoFn,successMsg){document.body.classList.add("busy");try{
+  if(S.mode==="demo"){demoFn();S.stats=computeStats();toast(successMsg+" — "+t("demoAction"));render();return}
   await fn();toast(successMsg);await loadReal();
- }catch(e){toast(e.message||t("loadFail"),"err")}}
+ }catch(e){toast(e.message||t("loadFail"),"err")}finally{document.body.classList.remove("busy")}}
 function renewDialog(u){openModal(`<h3>${t("renewTitle")}</h3>
  <p class="sheet-sub"><span class="mono">${esc(u.id)}</span> · ${t("expiry")}: ${u.subscription_ends_at?fmtDate(u.subscription_ends_at):t("noExpiry")}</p>
  <div class="form-grid">
@@ -811,20 +1076,20 @@ function tokenDialog(title,token,isSample){openModal(`<h3>${esc(title)}</h3>
 /* ================= configs ================= */
 function configsHtml(){const q=S.ui.configSearch.trim().toLowerCase();
  const countries=[...new Set(S.data.configs.map(c=>c.country).filter(Boolean))].sort();
- const list=S.data.configs.filter(c=>(!q||(c.name+" "+c.protocol+" "+(c.city||"")).toLowerCase().includes(q))
+ const list0=S.data.configs.filter(c=>(!q||(c.name+" "+c.protocol+" "+(c.city||"")).toLowerCase().includes(q))
   &&(!S.ui.configCountry||c.country===S.ui.configCountry)
   &&(!S.ui.configProtocol||c.protocol===S.ui.configProtocol))
-  .slice().sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
+  ;const pg=paginate(sortRows(list0,"configs"),"configs");const list=pg.rows;
  return `<div class="toolbar"><div class="search-box">${icon("search","sm")}
    <input class="input" id="config-search" placeholder="${t("searchConfigs")}" value="${esc(S.ui.configSearch)}"></div>
   <select class="input" id="config-country"><option value="">${t("allCountries")}</option>
    ${countries.map(c=>`<option ${S.ui.configCountry===c?"selected":""}>${esc(c)}</option>`).join("")}</select>
   <select class="input" id="config-protocol"><option value="">${t("allProtocols")}</option>
    ${PROTOCOLS.map(p=>`<option ${S.ui.configProtocol===p?"selected":""}>${p}</option>`).join("")}</select>
-  <span class="small muted">${fmtNum(list.length)} ${t("configCount")} · ${fmtNum(S.data.configs.filter(c=>c.enabled).length)} ${t("enabledCount")}</span>
+  <span class="small muted">${fmtNum(pg.total)} ${t("configCount")} · ${fmtNum(S.data.configs.filter(c=>c.enabled).length)} ${t("enabledCount")}</span>
   <button class="btn primary" data-action="add-config" style="margin-inline-start:auto">${icon("plus","sm")} ${t("addConfig")}</button></div>
  <div class="card glass" style="padding:10px 16px"><div class="table-wrap"><table>
-  <thead><tr><th>${t("configName")}</th><th>${t("protocol")}</th><th>${t("location")}</th><th>${t("link")}</th><th>${t("sortOrder")}</th><th>${t("enabled")}</th><th style="text-align:end">${t("actions")}</th></tr></thead>
+  <thead><tr>${thSort("configs","name",t("configName"))}${thSort("configs","protocol",t("protocol"))}${thSort("configs","country",t("location"))}<th>${t("link")}</th>${thSort("configs","sort_order",t("sortOrder"))}${thSort("configs","enabled",t("enabled"))}<th style="text-align:end">${t("actions")}</th></tr></thead>
   <tbody>${list.length?list.map(c=>`<tr>
    <td><b>${esc(c.name)}</b><div class="tiny mono">${esc(c.id)}</div></td>
    <td><span class="chip down mono">${esc(c.protocol)}</span></td>
@@ -838,7 +1103,7 @@ function configsHtml(){const q=S.ui.configSearch.trim().toLowerCase();
     <button class="btn danger sm" data-action="delete-config" data-v="${esc(c.id)}">${icon("trash","sm")} ${t("delete")}</button>
    </div></td></tr>`).join("")
    :`<tr><td colspan="7">${emptyState("sliders",t("noConfigs"),t("noConfigsSub"))}</td></tr>`}</tbody>
- </table></div></div>`}
+ </table></div>${pagerHtml("configs",pg)}</div>`}
 function configDialog(c){const isNew=!c;c=c||{name:"",protocol:"vless",share_link:"",country:"",city:"",enabled:true,sort_order:S.data.configs.length+1};
  openModal(`<h3>${isNew?t("addConfig"):t("editConfig")}</h3><p class="sheet-sub">${t("configsHint")}</p>
  <div class="form-grid">
@@ -878,21 +1143,34 @@ function configDialog(c){const isNew=!c;c=c||{name:"",protocol:"vless",share_lin
       else{Object.assign(c,body);pushAudit("config.updated","config",c.id,{name:body.name,protocol:body.protocol,enabled:body.enabled})}},
     t("configSaved"))}})}
 /* ================= nodes ================= */
-function nodesHtml(){const d=S.data;
- return `<div class="toolbar"><span class="small muted">${fmtNum(d.nodes.filter(n=>nodeHealth(n)==="on").length)} / ${fmtNum(d.nodes.length)} ${t("online")}</span>
+function nodesHtml(){const d=S.data;const q=S.ui.nodeSearch.trim().toLowerCase();
+ const filtered=d.nodes.filter(n=>(!q||(n.name+" "+(n.region||"")+" "+n.id).toLowerCase().includes(q))
+  &&(!S.ui.nodeHealth||nodeHealth(n)===S.ui.nodeHealth));
+ const pg=paginate(sortRows(filtered,"nodes"),"nodes");
+ return `<div class="toolbar"><div class="search-box">${icon("search","sm")}
+   <input class="input" id="node-search" placeholder="${t("searchNodes")}" value="${esc(S.ui.nodeSearch)}"></div>
+  <select class="input" id="node-health" aria-label="${t("nodeHealth")}"><option value="">${t("allHealth")}</option>
+   ${[["on","online"],["stale","stale"],["off","offline"]].map(([v,k])=>
+    `<option value="${v}" ${S.ui.nodeHealth===v?"selected":""}>${t(k)}</option>`).join("")}</select>
+  <span class="small muted">${fmtNum(d.nodes.filter(n=>nodeHealth(n)==="on").length)} / ${fmtNum(d.nodes.length)} ${t("online")}</span>
   <button class="btn primary" data-action="add-node" style="margin-inline-start:auto">${icon("plus","sm")} ${t("addNode")}</button></div>
- <div class="card glass">${d.nodes.length?d.nodes.map(n=>{const h=nodeHealth(n);
-   return `<div class="list-row"><span class="health-dot ${h}"></span>
-    <div style="flex:1;min-width:170px"><b>${esc(n.name)}</b> <span class="tiny mono">${esc(n.id)}</span>
-     <div class="tiny">${t("region")}: ${esc(n.region||"—")} · ${t("heartbeat")}: ${fmtAgo(n.last_seen_at)} · ${t("created")}: ${fmtDate(n.created_at)}</div></div>
-    <div style="text-align:end"><div class="small" style="font-weight:700">${S.data.nodeUsage[n.id]!=null?fmtBytes(S.data.nodeUsage[n.id]):"—"}</div>
-     <div class="tiny">${t("nodeUsage")}</div></div>
-    <span class="badge ${h==="on"?"green":h==="stale"?"amber":"red"}"><span class="dot"></span>${h==="on"?t("online"):h==="stale"?t("stale"):t("offline")}</span>
-    <div class="row-actions">
+ <div class="card glass" style="padding:10px 16px"><div class="table-wrap"><table>
+  <thead><tr>${thSort("nodes","name",t("nodeName"))}${thSort("nodes","health",t("state"))}${thSort("nodes","last_seen_at",t("heartbeat"))}${thSort("nodes","pending_changes",t("pendingChanges"))}${thSort("nodes","usage",t("nodeUsage"))}<th style="text-align:end">${t("actions")}</th></tr></thead>
+  <tbody>${pg.rows.length?pg.rows.map(n=>{const h=nodeHealth(n);
+   return `<tr><td><span class="health-dot ${h}" style="display:inline-block;margin-inline-end:8px"></span>
+     <b>${esc(n.name)}</b><div class="tiny mono">${esc(n.id)} · ${esc(n.region||"—")}</div></td>
+    <td><span class="badge ${h==="on"?"green":h==="stale"?"amber":"red"}"><span class="dot"></span>${h==="on"?t("online"):h==="stale"?t("stale"):t("offline")}</span>
+     ${n.config_drift?`<div class="tiny" style="color:var(--amber);margin-top:4px">${t("configDrift")}</div>`:""}</td>
+    <td>${fmtAgo(n.last_seen_at)}<div class="tiny">${t("lastReport")}: ${fmtAgo(n.last_report_at)}</div></td>
+    <td>${n.pending_changes?`<span class="badge amber">${fmtNum(n.pending_changes)}</span>`:"—"}</td>
+    <td><b>${S.data.nodeUsage[n.id]!=null?fmtBytes(S.data.nodeUsage[n.id]):"—"}</b></td>
+    <td><div class="row-actions">
+     <button class="btn glassbtn sm" data-action="rotate-node-key" data-v="${esc(n.id)}">${icon("key","sm")} ${t("rotateNodeKey")}</button>
      <button class="btn glassbtn sm" data-action="node-restart" data-v="${esc(n.id)}">${icon("refresh","sm")} ${t("restart")}</button>
      <button class="btn glassbtn sm" data-action="node-update" data-v="${esc(n.id)}">${icon("download","sm")} ${t("update")}</button>
-    </div></div>`}).join("")
-  :emptyState("server",t("noNodes"),t("noNodesSub"))}</div>`}
+    </div></td></tr>`}).join("")
+  :`<tr><td colspan="6">${emptyState("server",t("noNodes"),t("noNodesSub"))}</td></tr>`}</tbody>
+ </table></div>${pagerHtml("nodes",pg)}</div>`}
 function addNodeDialog(){openModal(`<h3>${t("addNode")}</h3><p class="sheet-sub">${t("nodesHint2")}</p>
  <div class="field"><label>${t("nodeName")} *</label><input class="input" id="nd-name" placeholder="fra-2" dir="ltr" style="text-align:left"></div>
  <div class="field"><label>${t("region")}</label><input class="input" id="nd-region" placeholder="Frankfurt, DE"></div>
@@ -970,12 +1248,13 @@ function usageHtml(){const mode=S.ui.usageMode;
   <span class="tiny">${t("capAlertsSub")}</span></div>${alertsHtml(20)}</div>`}
 /* ================= audit ================= */
 function auditHtml(){const q=S.ui.auditFilter.trim().toLowerCase();
- const list=S.data.audit.filter(e=>!q||(e.action+" "+e.actor_id+" "+(e.target_id||"")).toLowerCase().includes(q));
+ const filtered=S.data.audit.filter(e=>!q||(e.action+" "+e.actor_id+" "+(e.target_id||"")).toLowerCase().includes(q));
+ const pg=paginate(sortRows(filtered,"audit"),"audit");const list=pg.rows;
  return `<div class="toolbar"><div class="search-box">${icon("search","sm")}
    <input class="input" id="audit-filter" placeholder="${t("auditFilter")}" value="${esc(S.ui.auditFilter)}"></div>
-  <span class="small muted">${fmtNum(list.length)}</span></div>
+  <span class="small muted">${fmtNum(pg.total)}</span></div>
  <div class="card glass" style="padding:10px 16px"><div class="table-wrap"><table>
-  <thead><tr><th>${t("action")}</th><th>${t("actor")}</th><th>${t("target")}</th><th>${t("time")}</th></tr></thead>
+  <thead><tr>${thSort("audit","action",t("action"))}${thSort("audit","actor_id",t("actor"))}${thSort("audit","target_type",t("target"))}${thSort("audit","created_at",t("time"))}</tr></thead>
   <tbody>${list.length?list.map(e=>`<tr>
    <td><b class="mono">${esc(e.action)}</b>
     ${e.details&&Object.keys(e.details).length?`<div class="tiny mono">${esc(JSON.stringify(e.details))}</div>`:""}</td>
@@ -984,7 +1263,7 @@ function auditHtml(){const q=S.ui.auditFilter.trim().toLowerCase();
    <td>${esc(e.target_type||"")} <span class="mono muted">${esc(e.target_id||"")}</span></td>
    <td style="white-space:nowrap">${fmtDateTime(e.created_at)}<div class="tiny">${fmtAgo(e.created_at)}</div></td></tr>`).join("")
    :`<tr><td colspan="4">${emptyState("list",t("noAudit"),t("noAuditSub"))}</td></tr>`}</tbody>
- </table></div></div>`}
+ </table></div>${pagerHtml("audit",pg)}</div>`}
 /* ================= settings ================= */
 function settingsHtml(){const h=S.ui.health;
  const rl=[[t("rlUser"),60],[t("rlDevice"),240],[t("rlNode"),600],[t("rlAdmin"),120]];
@@ -1016,6 +1295,16 @@ function settingsHtml(){const h=S.ui.health;
   <div class="field"><label>${t("theme")}</label>${themeSeg()}</div>
   <h3 style="margin-top:20px">${t("exportData")}</h3><p class="card-sub">${t("exportSub")}</p>
   <button class="btn glassbtn" data-action="export">${icon("download","sm")} ${t("exportBtn")}</button>
+ </div>
+ <div class="card glass"><h3>${t("rbacTitle")}</h3><p class="card-sub">${t("rbacNote")}</p>
+  <div class="list-row"><span style="flex:1">${t("username")}</span><b class="mono">${esc(S.username||"—")}</b></div>
+  <div class="list-row"><span style="flex:1">${t("audit")}</span>
+   <button class="btn ghost sm" data-action="nav" data-v="audit">${t("viewAll")}</button></div>
+ </div>
+ <div class="card glass"><h3>${t("shortcuts")}</h3><p class="card-sub">${t("paletteHint")}</p>
+  <div class="kbd-row"><kbd class="key">Ctrl K</kbd><span>${t("scPalette")}</span></div>
+  <div class="kbd-row"><kbd class="key">/</kbd><span>${t("scSearch")}</span></div>
+  <div class="kbd-row"><kbd class="key">Esc</kbd><span>${t("scClose")}</span></div>
  </div></div>`}
 function exportData(){const payload={exported_at:new Date().toISOString(),mode:S.mode,
  sample:S.mode==="demo",users:S.data.users,
@@ -1026,14 +1315,67 @@ function exportData(){const payload={exported_at:new Date().toISOString(),mode:S
  a.download="pronet-panel-export.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
  toast(t("exported"))}
 
+
+/* ================= command palette + keyboard ================= */
+function paletteItems(){const items=SECTIONS.map(sec=>({icon:NAV_ICON[sec],label:t(sec),
+  hint:t("goSection"),run:()=>{S.section=sec;location.hash="#/"+sec;render();window.scrollTo({top:0})}}));
+ items.push({icon:"plus",label:t("addConfig"),hint:t("configs"),run:()=>{S.section="configs";render();configDialog(null)}});
+ items.push({icon:"plus",label:t("addNode"),hint:t("nodes"),run:()=>{S.section="nodes";render();addNodeDialog()}});
+ items.push({icon:"refresh",label:t("cmdRefresh"),hint:"",run:()=>{
+   document.querySelector('[data-action="refresh"]')?.click()}});
+ items.push({icon:"gear",label:t("cmdTheme"),hint:t(S.theme==="dark"?"themeLight":"themeDark"),run:()=>{
+   S.theme=S.theme==="dark"?"light":"dark";store.set("theme",S.theme);applyTheme();render()}});
+ items.push({icon:"globe",label:t("cmdLang"),hint:S.lang==="fa"?"English":"فارسی",run:()=>{
+   S.lang=S.lang==="fa"?"en":"fa";store.set("lang",S.lang);render()}});
+ items.push({icon:"download",label:t("exportBtn"),hint:t("settings"),run:exportData});
+ items.push({icon:"logout",label:t("logout"),hint:"",run:()=>{
+   document.querySelector('[data-action="logout"]')?.click()}});
+ return items}
+function openPalette(){if(!S.mode)return;
+ const root=$("#modal-root");
+ root.innerHTML=`<div class="overlay cmdk-overlay" data-action="overlay">
+  <div class="cmdk" role="dialog" aria-modal="true" aria-label="${t("searchPalette")}">
+   <input id="cmdk-input" placeholder="${t("searchPalette")}" autocomplete="off">
+   <div class="cmdk-list" id="cmdk-list" role="listbox"></div>
+   <div class="cmdk-foot"><span>↑↓ · Enter</span><span>Esc · ${t("scClose")}</span></div>
+  </div></div>`;
+ const input=root.querySelector("#cmdk-input"),list=root.querySelector("#cmdk-list");
+ let sel=0,visible=paletteItems();
+ const draw=()=>{list.innerHTML=visible.length?visible.map((it,i)=>
+   `<button class="cmdk-item ${i===sel?"sel":""}" data-i="${i}" role="option" aria-selected="${i===sel}">
+     ${icon(it.icon,"sm")}<span>${esc(it.label)}</span><small>${esc(it.hint)}</small></button>`).join("")
+   :`<div class="empty" style="padding:22px"><b>${t("noResults")}</b></div>`;
+  list.querySelectorAll(".cmdk-item").forEach(el=>el.onclick=()=>{closeModal();visible[+el.dataset.i].run()})};
+ draw();setTimeout(()=>input.focus(),40);
+ input.addEventListener("input",()=>{const q=input.value.trim().toLowerCase();
+  visible=paletteItems().filter(it=>!q||it.label.toLowerCase().includes(q)||it.hint.toLowerCase().includes(q));
+  sel=0;draw()});
+ input.addEventListener("keydown",e=>{
+  if(e.key==="ArrowDown"){e.preventDefault();sel=Math.min(visible.length-1,sel+1);draw()}
+  else if(e.key==="ArrowUp"){e.preventDefault();sel=Math.max(0,sel-1);draw()}
+  else if(e.key==="Enter"&&visible[sel]){e.preventDefault();const it=visible[sel];closeModal();it.run()}})}
+document.addEventListener("keydown",e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();openPalette();return}
+ if(e.key==="Escape"){closeModal();return}
+ const tag=(e.target&&e.target.tagName)||"";
+ if(e.key==="/"&&S.mode&&!/INPUT|TEXTAREA|SELECT/.test(tag)){
+  const search=document.querySelector(".search-box input");
+  if(search){e.preventDefault();search.focus()}}});
+
 /* ================= events ================= */
 function bindSection(sec){
  const on=(id,ev,fn)=>{const el=document.getElementById(id);if(el)el.addEventListener(ev,fn)};
- on("user-search","input",e=>{S.ui.userSearch=e.target.value;rerenderKeepFocus("user-search")});
- on("config-search","input",e=>{S.ui.configSearch=e.target.value;rerenderKeepFocus("config-search")});
+ on("user-search","input",e=>{S.ui.userSearch=e.target.value;S.ui.page.users=1;rerenderKeepFocus("user-search")});
+ on("config-search","input",e=>{S.ui.configSearch=e.target.value;S.ui.page.configs=1;rerenderKeepFocus("config-search")});
  on("config-country","change",e=>{S.ui.configCountry=e.target.value;render()});
  on("config-protocol","change",e=>{S.ui.configProtocol=e.target.value;render()});
- on("audit-filter","input",e=>{S.ui.auditFilter=e.target.value;rerenderKeepFocus("audit-filter")});
+ on("audit-filter","input",e=>{S.ui.auditFilter=e.target.value;S.ui.page.audit=1;rerenderKeepFocus("audit-filter")});
+ on("user-state","change",e=>{S.ui.userState=e.target.value;S.ui.page.users=1;render()});
+ on("node-search","input",e=>{S.ui.nodeSearch=e.target.value;S.ui.page.nodes=1;rerenderKeepFocus("node-search")});
+ on("node-health","change",e=>{S.ui.nodeHealth=e.target.value;S.ui.page.nodes=1;render()});
+ document.querySelectorAll("[data-pagesize]").forEach(el=>el.addEventListener("change",e=>{
+  S.ui.pageSize=parseInt(e.target.value,10)||10;
+  Object.keys(S.ui.page).forEach(k=>S.ui.page[k]=1);render()}));
 }
 function rerenderKeepFocus(id){const el=document.getElementById(id);const pos=el?el.selectionStart:null;
  render();const n=document.getElementById(id);if(n){n.focus();if(pos!=null)try{n.setSelectionRange(pos,pos)}catch(e){}}}
@@ -1055,7 +1397,7 @@ document.addEventListener("click",async e=>{
        sessionStorage.removeItem("pronet-panel-exp")}catch(_){}
    location.hash="";render();break;
   case "refresh":
-   if(S.mode==="demo"){S.data=demoData();toast(t("refreshed")+" — "+t("sampleData"));render()}
+   if(S.mode==="demo"){S.data=demoData();S.stats=computeStats();toast(t("refreshed")+" — "+t("sampleData"));render()}
    else{try{await loadReal();toast(t("refreshed"))}catch(err){toast(t("loadFail"),"err")}}
    break;
   case "toggle-devices":
@@ -1110,6 +1452,21 @@ document.addEventListener("click",async e=>{
    catch(err){S.ui.health={ok:false,error:err.message}}
    render();break}
   case "export":exportData();break;
+  case "toggle-rail":S.ui.rail=!S.ui.rail;store.set("rail",S.ui.rail?"1":"0");render();break;
+  case "toggle-group":S.ui.closedGroups[v]=!S.ui.closedGroups[v];render();break;
+  case "sort":{const sec=el.dataset.sec,cur=S.ui.sort[sec];
+   if(cur.key===v)cur.dir*=-1;else S.ui.sort[sec]={key:v,dir:1};render();break}
+  case "page":{const sec=el.dataset.sec;S.ui.page[sec]=Math.max(1,parseInt(v,10)||1);render();break}
+  case "palette":openPalette();break;
+  case "rotate-node-key":{const n=S.data.nodes.find(x=>x.id===v);
+   confirmDialog(t("rotateNodeKeyQ"),t("rotateNodeKeySub")+" ("+(n?n.name:"")+")",t("rotateNodeKey"),true,async()=>{
+    if(S.mode==="demo"){pushAudit("node.key_rotated","node",v);
+     tokenDialog(t("newNodeKey"),"sample-node-key-"+Math.random().toString(36).slice(2,16),true);render()}
+    else{document.body.classList.add("busy");
+     try{const r=await api(`/admin/nodes/${encodeURIComponent(v)}/rotate-key`,{method:"POST",body:{}});
+      tokenDialog(t("newNodeKey"),r.node_key,false);loadReal().catch(()=>{})}
+     catch(err){toast(err.message||t("loadFail"),"err")}
+     finally{document.body.classList.remove("busy")}}});break}
  }});
 window.addEventListener("hashchange",()=>{if(!S.mode)return;
  const s=location.hash.replace("#/","");if(SECTIONS.includes(s)&&s!==S.section){S.section=s;render()}});
