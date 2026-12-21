@@ -61,7 +61,7 @@ html[data-theme="dark"]{
   --side-bg:linear-gradient(178deg,#0e1526 0%,#090e1a 55%,#070b14 100%);
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scroll-padding-bottom:150px}
 body{font-family:"Vazirmatn","Noto Sans Arabic",-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,Roboto,Arial,sans-serif;
   background:var(--bg);color:var(--label);min-height:100dvh;font-size:14px;line-height:1.55;
   -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
@@ -259,23 +259,28 @@ html[dir="ltr"] .switch.on::after{transform:translateX(19px)}
   margin-bottom:16px;background:var(--amber-bg);color:var(--amber);font-weight:700;font-size:13px;
   border:1px solid rgba(217,119,6,.32)}
 /* ---------- grids / cards / stats ---------- */
-.grid{display:grid;gap:16px}
+.grid{display:grid;gap:12px}
 .grid.stats{grid-template-columns:repeat(4,1fr)}
 .grid.two{grid-template-columns:1.65fr 1fr}
 .grid.half{grid-template-columns:1fr 1fr}
-.card{padding:20px 22px}
+.card{padding:18px 20px}
+.card.primary{border-top:3px solid var(--accent)}
+.card.primary h3{font-size:16px}
+.card.secondary{box-shadow:none;background:var(--surface-2)}
+.card.alerts{border-inline-start:3px solid var(--amber)}
+.card.alerts h3{color:var(--amber)}
 .card h3{font-size:15px;font-weight:750;margin-bottom:4px;letter-spacing:-.01em}
 .card .card-sub{font-size:12.5px;color:var(--label2);margin-bottom:14px}
 .card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .card-head h3{margin:0;margin-inline-end:auto}
-.stat-card{padding:18px 20px;position:relative;overflow:hidden}
+.stat-card{padding:13px 16px;position:relative;overflow:hidden}
 .stat-card .stat-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .stat-card .ic-wrap{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;
-  justify-content:center;margin-bottom:14px}
-.stat-card .num{font-size:28px;font-weight:800;letter-spacing:-.025em;line-height:1.12}
+  justify-content:center;margin-bottom:8px;width:32px;height:32px;border-radius:9px}
+.stat-card .num{font-size:23px;font-weight:800;letter-spacing:-.025em;line-height:1.12}
 .stat-card .lbl{font-size:13px;color:var(--label2);font-weight:650;margin-top:2px}
 .stat-card .hint{font-size:12px;color:var(--label3);margin-top:4px}
-.stat-card .spark{margin-top:10px;display:block}
+.stat-card .spark{margin-top:5px;display:block;height:18px}
 .tint-blue{background:var(--blue-bg);color:var(--accent)}
 .tint-green{background:var(--green-bg);color:var(--green)}
 .tint-amber{background:var(--amber-bg);color:var(--amber)}
@@ -418,7 +423,7 @@ kbd.key{font-family:inherit;font-size:12px;font-weight:750;padding:3px 9px;borde
 @media(max-width:860px){
   .sidebar{display:none}
   .hide-mobile{display:none}
-  .main{padding:12px 14px 108px}
+  .main{padding:12px 14px calc(140px + env(safe-area-inset-bottom))}
   .topbar{top:8px;padding:10px 13px;border-radius:14px}
   .topbar h2{font-size:18px}
   .topbar .seg{display:none}
@@ -426,7 +431,8 @@ kbd.key{font-family:inherit;font-size:12px;font-weight:750;padding:3px 9px;borde
   .cmdk-btn .cmdk-label,.cmdk-btn kbd{display:none}
   .head-profile{display:none}
   .bottom-nav{display:flex;position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));
-    inset-inline:10px;z-index:50;background:var(--surface);border:1px solid var(--border);
+    inset-inline:10px;z-index:50;background:color-mix(in srgb,var(--surface) 82%,transparent);border:1px solid var(--border);
+    backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
     border-radius:18px;box-shadow:var(--tabbar-shadow);padding:6px 4px;
     overflow-x:auto;scrollbar-width:none}
   .bottom-nav::-webkit-scrollbar{display:none}
@@ -445,7 +451,7 @@ kbd.key{font-family:inherit;font-size:12px;font-weight:750;padding:3px 9px;borde
 @media(max-width:480px){.bottom-nav button{min-width:47px;padding:7px 3px;font-size:10px}
   .delta{font-size:10.5px;padding:2px 6px}
   .grid.stats{grid-template-columns:1fr 1fr;gap:11px}
-  .stat-card{padding:15px}.stat-card .num{font-size:21px}
+  .stat-card{padding:12px 13px}.stat-card .num{font-size:19px}.stat-card .ic-wrap{width:28px;height:28px;margin-bottom:6px}
   .login-brand h2{font-size:24px}.brand-feats{display:none}
   .login-brand{padding:24px}.login-card{padding:24px}}
 @media(prefers-reduced-motion:reduce){
@@ -1057,15 +1063,15 @@ function dashboardHtml(){const d=S.data,st=S.stats||computeStats();
    <div class="num">${num}</div><div class="lbl">${lbl}</div><div class="hint">${hint}</div>
    ${i===3?`<svg class="spark" viewBox="0 0 100 28" width="100%" height="28" preserveAspectRatio="none" aria-hidden="true"><polyline points="${spark}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`:""}
   </div>`).join("")}</div>
- <div class="grid two" style="margin-top:16px">
-  <div class="card glass"><div class="card-head"><h3>${t("usageChart")}</h3>
+ <div class="grid two" style="margin-top:12px">
+  <div class="card glass primary"><div class="card-head"><h3>${t("usageChart")}</h3>
    <div class="seg">${[7,30].map(n=>`<button data-action="chart-days" data-v="${n}" class="${S.ui.chartDays===n?"on":""}">${fmtNum(n)} ${t("day")}</button>`).join("")}</div></div>
    ${barChart(rows,r=>fmtDate(r.day_start))}</div>
-  <div class="card glass"><div class="card-head"><h3>${t("subStates")}</h3></div>${donut(st)}
+  <div class="card glass secondary"><div class="card-head"><h3>${t("subStates")}</h3></div>${donut(st)}
    <div class="tiny" style="margin-top:12px">${S.mode==="demo"?t("statsDemo"):t("statsSource")} · ${t("generatedAt")} ${fmtAgo(st.generated_at)}</div></div>
  </div>
- <div class="grid half" style="margin-top:16px">
-  <div class="card glass"><div class="card-head"><h3>${t("pendingActions")}</h3>
+ <div class="grid half" style="margin-top:12px">
+  <div class="card glass alerts"><div class="card-head"><h3>${t("pendingActions")}</h3>
    ${alerts.length?`<span class="badge amber">${fmtNum(alerts.length)}</span>`:""}</div>
    ${alerts.length?alerts.slice(0,7).map(([ic,color,title,sub,sec])=>`
     <div class="alert-item"><span class="ic-wrap" style="background:${color==="red"?"rgba(224,49,49,.12)":"rgba(232,137,12,.14)"};color:var(--${color==="red"?"red":"amber"})">${icon(ic,"sm")}</span>
@@ -1086,7 +1092,7 @@ function dashboardHtml(){const d=S.data,st=S.stats||computeStats();
    <button class="btn ghost sm" data-action="nav" data-v="nodes">${t("viewAll")}</button></div>
    ${d.nodes.length?d.nodes.map(n=>nodeRow(n,true)).join(""):emptyState("server",t("noNodes"),t("noNodesSub"))}</div>
  </div>
- <div class="card glass" style="margin-top:16px"><div class="card-head"><h3>${t("recentAudit")}</h3>
+ <div class="card glass secondary" style="margin-top:12px"><div class="card-head"><h3>${t("recentAudit")}</h3>
    <button class="btn ghost sm" data-action="nav" data-v="audit">${t("viewAll")}</button></div>
    ${d.audit.length?d.audit.slice(0,5).map(auditRow).join(""):emptyState("list",t("noAudit"),t("noAuditSub"))}</div>`}
 
