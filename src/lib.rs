@@ -38,7 +38,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Row, SqlitePool};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -84,6 +84,8 @@ pub async fn connect_db(url: &str) -> Result<SqlitePool, sqlx::Error> {
     let opts: SqliteConnectOptions = url
         .parse::<SqliteConnectOptions>()?
         .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
         .busy_timeout(std::time::Duration::from_secs(10))
         .foreign_keys(true);
     let pool = SqlitePoolOptions::new()
@@ -534,25 +536,54 @@ async fn rate_limit(State(state): State<AppState>, req: Request, next: Next) -> 
     };
     let key = format!("{bucket}:{identity}");
     let minute = now() / 60;
-    {
-        let mut map = state.rate.lock().unwrap();
-        // Opportunistic cleanup so the map cannot grow without bound.
-        if map.len() > 10_000 {
-            map.retain(|_, (m, _)| *m == minute);
+    // Persistent counter (survives restart, shared across instances on the
+    // same DB). Identity is IP + hashed credential, never raw. Falls back
+    // to the in-memory map only if the DB write fails, so a DB hiccup
+    // cannot take the whole API down.
+    let persisted: Result<i64, sqlx::Error> = async {
+        let row = sqlx::query(
+            "INSERT INTO rate_limits (bucket_key, window_minute, count) VALUES (?, ?, 1) \
+             ON CONFLICT(bucket_key, window_minute) DO UPDATE SET count = count + 1 \
+             RETURNING count",
+        )
+        .bind(&key)
+        .bind(minute)
+        .fetch_one(&state.pool)
+        .await?;
+        Ok(row.get::<i64, _>("count"))
+    }
+    .await;
+    let count = match persisted {
+        Ok(c) => {
+            // Opportunistic cleanup of old windows (cheap, indexed).
+            if c == 1 {
+                let _ = sqlx::query("DELETE FROM rate_limits WHERE window_minute < ?")
+                    .bind(minute - 2)
+                    .execute(&state.pool)
+                    .await;
+            }
+            c
         }
-        let entry = map.entry(key).or_insert((minute, 0));
-        if entry.0 != minute {
-            *entry = (minute, 0);
+        Err(_) => {
+            let mut map = state.rate.lock().unwrap();
+            if map.len() > 10_000 {
+                map.retain(|_, (m, _)| *m == minute);
+            }
+            let entry = map.entry(key).or_insert((minute, 0));
+            if entry.0 != minute {
+                *entry = (minute, 0);
+            }
+            entry.1 += 1;
+            entry.1 as i64
         }
-        entry.1 += 1;
-        if entry.1 > limit {
-            return err(
-                StatusCode::TOO_MANY_REQUESTS,
-                "rate_limited",
-                "too many requests, slow down",
-            )
-            .into_response();
-        }
+    };
+    if count > limit as i64 {
+        return err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "too many requests, slow down",
+        )
+        .into_response();
     }
     next.run(req).await
 }
