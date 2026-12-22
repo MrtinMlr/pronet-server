@@ -8,6 +8,12 @@ Auth types:
 - **Device**: `Authorization: Bearer <device_token>` (from registration).
   A `device_id` alone never authenticates; only the token does.
 - **Admin**: `Authorization: Bearer <admin_token>` (from admin login).
+  Accounts have roles: `admin` (everything, including config share
+  links, node keys and the audit log), `support` (user/device
+  operations and operational reads, no secrets), `viewer` (read-only
+  operational data, no secrets). Role violations return
+  `403 forbidden_role`. Machine-readable spec: `openapi.yaml`, served
+  at `GET /openapi.yaml`.
 - **Node**: `X-Node-Key: <node_key>` header.
 
 Rate limits are separate buckets per surface (user / device / node / admin),
@@ -17,7 +23,9 @@ each per identity per minute and env-configurable; exceeding one returns
 ## Public / device
 
 ### `GET /health`
-No auth. `{ "status": "ok", "service": "pronet-server", "version": "1.0.0" }`
+No auth. Minimal by design: `{ "status": "ok" }`, or
+`503 { "status": "error" }` when the database does not answer. No
+version or environment details.
 
 ### `POST /devices/register`
 User rate-limit bucket. Body: `{ "name"?: string, "platform"?: string }`.
@@ -92,7 +100,14 @@ for (node, user), in one transaction:
 
 Returns `{ "accepted": true, "duplicate": false, "applied": true,
 "reason": "applied|duplicate|out_of_order|stale_epoch",
-"delta_uplink_bytes": n, "delta_downlink_bytes": n }`.
+"delta_uplink_bytes": n, "delta_downlink_bytes": n, "server_time": ...,
+"clock_skew_seconds": n, "clock_skew_exceeded": bool }`.
+`clock_skew_seconds` is `period_end` minus server time; drift beyond
+the tolerance (`CLOCK_SKEW_TOLERANCE_SECS`, default 300) sets
+`clock_skew_exceeded` so a broken node clock is visible instead of
+silently clamped. Traffic is always attributed clamped to server time,
+never booked into a future day; nodes should sync against
+`server_time` (also returned by heartbeat/changes).
 Unknown `user_id` → `404 user_not_found`; a `device_id` of another user →
 `400 device_mismatch`; negative values → `400 invalid_usage`.
 
@@ -141,12 +156,15 @@ poll once at startup before accepting traffic.
 ## Admin (panel-ready)
 
 Every admin mutation (and device self-service rotation/revocation) is
-written to the audit log in the same transaction as the change itself.
+written to the audit log in the same transaction as the change itself,
+with the actor's IP and User-Agent. Role requirements are noted per
+endpoint; unmarked admin reads are open to all three roles.
 
 ### `POST /admin/login`
 Admin rate-limit bucket. Body `{ "username", "password" }`.
-Returns `{ "admin_token", "expires_at" }` (12 h session).
-`401 invalid_credentials` otherwise.
+Returns `{ "admin_token", "expires_at", "username", "role" }` (12 h
+session). `401 invalid_credentials` otherwise; failed attempts are
+audit-logged with IP/User-Agent.
 
 ### Dashboard stats
 - `GET /admin/stats` — aggregate counters for the panel dashboard:
@@ -157,7 +175,7 @@ Returns `{ "admin_token", "expires_at" }` (12 h session).
   the number of users at or above 80% of today's cap. Counts only;
   there is no revenue or payment data in this system.
 
-### Configs
+### Configs (admin role only — share links are secrets)
 - `GET /admin/configs` — list all configs (including share links).
 - `POST /admin/configs` — create. Body:
   `{ "name", "protocol": "vless|vmess|trojan|ss|wireguard|hysteria2",
@@ -166,7 +184,7 @@ Returns `{ "admin_token", "expires_at" }` (12 h session).
 - `PUT /admin/configs/{id}` — replace a config (same body).
 - `DELETE /admin/configs/{id}` — delete a config.
 
-### Users / subscriptions
+### Users / subscriptions (mutations: support or admin)
 - `GET /admin/users` — users with state, explicit subscription start/end
   dates, cap, today's usage, device count.
 - `POST /admin/users/{id}/renew` — body `{ "days": 1..3650,
@@ -182,7 +200,7 @@ Returns `{ "admin_token", "expires_at" }` (12 h session).
 - `PUT /admin/users/{id}/cap` — body `{ "daily_cap_bytes": >= 0 }`
   (same atomic shape; nodes see `cap_changed`).
 
-### Devices
+### Devices (mutations: support or admin)
 - `GET /admin/users/{id}/devices` — a user's devices (never tokens),
   including `revoked_at` / `token_rotated_at`.
 - `POST /admin/devices/{id}/revoke` — revoke any device; the old token
@@ -192,10 +210,14 @@ Returns `{ "admin_token", "expires_at" }` (12 h session).
   the new token is returned exactly once, the old one dies immediately.
   `403 device_revoked` for an already-revoked device.
 
-### Nodes
+### Nodes (create/rotate-key: admin role only)
 - `GET /admin/nodes` — nodes with region, last heartbeat, last usage
-  report, ack cursor, pending changes, applied/expected config version
-  and drift flag (never keys).
+  report, ack cursor, pending changes, applied/expected config version,
+  drift flag and `health_score`/`health_status` (never keys). The score
+  is 0-100 from heartbeat freshness (50), ack lag (25), config drift
+  (15) and report recency (10); `null`/`"unknown"` for a node that has
+  never been seen, `healthy` >= 80, `degraded` >= 50, else `unhealthy`.
+- `GET /admin/nodes/{id}/health` — the same node row for one node.
 - `POST /admin/nodes/{id}/rotate-key` — new node key shown once; old key
   dies immediately.
 - `GET /admin/usage/reconciliation` — daily aggregation vs raw applied
@@ -207,9 +229,10 @@ Returns `{ "admin_token", "expires_at" }` (12 h session).
 - `GET /admin/usage?user_id=&days=7` — daily upload/download aggregates
   per user from the daily aggregation table (days clamped to 1..366).
 
-### Audit log
+### Audit log (admin role only — entries carry actor IPs)
 - `GET /admin/audit-log?limit=100&cursor=<id>` — newest first; `cursor`
   pages to older entries. Each entry: `{ "id", "actor_type"
   ("admin"|"device"), "actor_id" (admin username or device id), "action",
-  "target_type", "target_id", "details", "created_at" }`.
+  "target_type", "target_id", "details", "ip", "user_agent",
+  "created_at" }`. Includes `admin_login` and `admin_login_failed`.
   Details never contain tokens, keys, passwords or config share links.

@@ -3,6 +3,7 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY migrations ./migrations
+COPY openapi.yaml ./
 RUN cargo build --release
 
 FROM debian:bookworm-slim
@@ -12,4 +13,6 @@ USER pronet
 ENV DATABASE_URL=sqlite:///data/pronet.db BIND_ADDR=0.0.0.0:8080
 EXPOSE 8080
 VOLUME /data
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["pronet-server", "healthcheck"]
 ENTRYPOINT ["pronet-server"]

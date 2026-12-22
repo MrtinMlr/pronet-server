@@ -6,7 +6,24 @@
 //!
 //! Security rules enforced throughout:
 //! - Device tokens, node keys and admin session tokens are stored only as
-//!   SHA-256 hashes; plaintext is returned exactly once at creation.
+//!   SHA-256 hashes; plaintext is returned exactly once at creation. This
+//!   is deliberate, not a shortcut: these tokens are 256-bit random values
+//!   (32 bytes from the OS RNG), so a leaked hash cannot be brute-forced
+//!   or dictionary-attacked the way a human password can, and a fast hash
+//!   keeps auth an indexed lookup. A slow salted hash (Argon2id/bcrypt)
+//!   would add no security here -- it exists for low-entropy passwords,
+//!   which is exactly where this codebase uses Argon2id (admin logins) --
+//!   and would hurt: salted hashes cannot be looked up by index, so every
+//!   request would need a table scan plus an expensive verify, a built-in
+//!   denial-of-service lever. See docs/adr/0002-token-hashing.md.
+//! - Admin accounts have roles (admin / support / viewer). Only `admin`
+//!   can read config share links, manage nodes/keys or read the audit
+//!   log; `support` can run user/device operations; `viewer` is read-only
+//!   and never sees share links or node keys.
+//! - Audit rows record the actor's IP and User-Agent (forensics). The IP
+//!   is the TCP peer unless `trust_proxy_headers` is enabled, in which
+//!   case the first `X-Forwarded-For` entry is used -- only enable that
+//!   behind a reverse proxy that sets/strips the header itself.
 //! - Config share links (which contain secrets) are only ever returned to
 //!   an authenticated device with an active, in-cap subscription, or to an
 //!   authenticated admin. Never in public responses, never in logs.
@@ -26,7 +43,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
-use axum::extract::{ConnectInfo, Path, Query, Request, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, Request, State};
+use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -39,7 +57,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{Row, SqlitePool};
+use sqlx::Row;
+pub use sqlx::SqlitePool;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -58,6 +77,16 @@ pub struct Config {
     /// Admin surface (login + /admin/*).
     pub rate_limit_admin_per_minute: u32,
     pub admin_session_ttl_secs: i64,
+    /// How far a node clock may run ahead of server time before a usage
+    /// report is flagged `clock_skew_exceeded`. Reports are never booked
+    /// into a future day regardless (attribution clamps to server time);
+    /// the tolerance only decides what counts as a broken node clock
+    /// worth surfacing to operators instead of normal drift.
+    pub clock_skew_tolerance_secs: i64,
+    /// Trust `X-Forwarded-For` for the audit-log IP. Only safe behind a
+    /// reverse proxy that overwrites the header; otherwise clients could
+    /// spoof their audit IP.
+    pub trust_proxy_headers: bool,
 }
 
 impl Default for Config {
@@ -69,6 +98,8 @@ impl Default for Config {
             rate_limit_node_per_minute: 600,
             rate_limit_admin_per_minute: 120,
             admin_session_ttl_secs: 12 * 3600,
+            clock_skew_tolerance_secs: 300,
+            trust_proxy_headers: false,
         }
     }
 }
@@ -96,25 +127,49 @@ pub async fn connect_db(url: &str) -> Result<SqlitePool, sqlx::Error> {
     Ok(pool)
 }
 
-/// Bootstrap the single admin from env-style credentials. Idempotent:
-/// re-running with the same username updates the password hash.
+/// Admin roles, most to least privileged. `admin` can do everything,
+/// including reading config share links and the audit log. `support` can
+/// run user/device operations (renew, revoke, cap, device revoke/rotate)
+/// and read operational data, but never sees share links or node keys.
+/// `viewer` is read-only operational data, also without secrets.
+pub const ROLES: [&str; 3] = ["admin", "support", "viewer"];
+
+/// Bootstrap the full admin from env-style credentials. Idempotent:
+/// re-running with the same username updates the password hash and role.
 pub async fn bootstrap_admin(
     pool: &SqlitePool,
     username: &str,
     password: &str,
 ) -> Result<(), String> {
+    bootstrap_admin_with_role(pool, username, password, "admin").await
+}
+
+/// Bootstrap (create or update) an admin-panel account with a role.
+/// Passwords are low-entropy human secrets, so they get Argon2id --
+/// unlike the 256-bit random tokens, which get SHA-256 (see crate docs).
+pub async fn bootstrap_admin_with_role(
+    pool: &SqlitePool,
+    username: &str,
+    password: &str,
+    role: &str,
+) -> Result<(), String> {
+    if !ROLES.contains(&role) {
+        return Err(format!("role must be one of {}", ROLES.join(", ")));
+    }
     let salt = SaltString::generate(&mut OsRng);
     let hash = Argon2::default()
         .hash_password(password.as_bytes(), &salt)
         .map_err(|e| e.to_string())?
         .to_string();
     sqlx::query(
-        "INSERT INTO admins (id, username, password_hash, created_at) VALUES (?, ?, ?, ?) \
-         ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash",
+        "INSERT INTO admins (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?) \
+         ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash, \
+         role = excluded.role",
     )
     .bind(new_id("adm"))
     .bind(username)
     .bind(hash)
+    .bind(role)
     .bind(now())
     .execute(pool)
     .await
@@ -130,6 +185,7 @@ pub fn build_app(pool: SqlitePool, config: Config) -> Router {
     };
     let api = Router::new()
         .route("/health", get(health))
+        .route("/openapi.yaml", get(openapi_yaml))
         .route("/devices/register", post(register_device))
         .route("/devices/{id}", get(device_self))
         .route("/devices/{id}/rotate-token", post(device_rotate_token))
@@ -166,6 +222,7 @@ pub fn build_app(pool: SqlitePool, config: Config) -> Router {
             post(admin_rotate_device_token),
         )
         .route("/admin/nodes/{id}/rotate-key", post(admin_rotate_node_key))
+        .route("/admin/nodes/{id}/health", get(admin_node_health))
         .route("/admin/stats", get(admin_stats))
         .route("/admin/usage", get(admin_usage))
         .route("/admin/usage/reconciliation", get(admin_reconciliation))
@@ -280,10 +337,80 @@ async fn auth_device(state: &AppState, headers: &HeaderMap) -> ApiResult<DeviceA
     Ok(auth)
 }
 
+/// Who is calling, for the audit log: peer IP + User-Agent. Extracted
+/// from the TCP peer (`ConnectInfo`) and headers; `X-Forwarded-For` is
+/// honoured only when `trust_proxy_headers` is configured (see Config).
+#[derive(Clone, Default)]
+struct ClientInfo {
+    ip: Option<String>,
+    user_agent: Option<String>,
+}
+
+impl FromRequestParts<AppState> for ClientInfo {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let mut ip = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip().to_string());
+        if state.config.trust_proxy_headers {
+            if let Some(first) = parts
+                .headers
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.split(',').next())
+                .map(|v| v.trim())
+                .filter(|v| v.parse::<std::net::IpAddr>().is_ok())
+            {
+                ip = Some(first.to_string());
+            }
+        }
+        let user_agent = parts
+            .headers
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.chars().take(256).collect::<String>());
+        Ok(ClientInfo { ip, user_agent })
+    }
+}
+
 struct AdminAuth {
     #[allow(dead_code)] // kept for future per-admin authorization
     id: String,
     username: String,
+    role: String,
+}
+
+impl AdminAuth {
+    /// Full admin only: config share links, node/key management, audit log.
+    fn require_admin(&self) -> ApiResult<()> {
+        if self.role == "admin" {
+            Ok(())
+        } else {
+            Err(err(
+                StatusCode::FORBIDDEN,
+                "forbidden_role",
+                "this action requires the admin role",
+            ))
+        }
+    }
+
+    /// Admin or support: user/device operations. Viewer is read-only.
+    fn require_support(&self) -> ApiResult<()> {
+        if self.role == "admin" || self.role == "support" {
+            Ok(())
+        } else {
+            Err(err(
+                StatusCode::FORBIDDEN,
+                "forbidden_role",
+                "this action requires the support or admin role",
+            ))
+        }
+    }
 }
 
 async fn auth_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<AdminAuth> {
@@ -295,7 +422,8 @@ async fn auth_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<AdminAut
         )
     })?;
     let row = sqlx::query(
-        "SELECT s.admin_id AS admin_id, s.expires_at AS expires_at, a.username AS username \
+        "SELECT s.admin_id AS admin_id, s.expires_at AS expires_at, a.username AS username, \
+         a.role AS role \
          FROM admin_sessions s JOIN admins a ON a.id = s.admin_id WHERE s.token_hash = ?",
     )
     .bind(hash_token(&token))
@@ -319,6 +447,7 @@ async fn auth_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<AdminAut
     Ok(AdminAuth {
         id: row.get("admin_id"),
         username: row.get("username"),
+        role: row.get("role"),
     })
 }
 
@@ -448,8 +577,10 @@ type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
 /// Append to the admin audit log inside an existing transaction, so the
 /// mutation and its audit row commit or roll back together.
 /// `details` must never contain tokens, keys, passwords or share links.
+#[allow(clippy::too_many_arguments)] // one row's columns, kept explicit at call sites
 async fn audit_tx(
     tx: &mut Tx<'_>,
+    client: &ClientInfo,
     actor_type: &str,
     actor_id: &str,
     action: &str,
@@ -459,8 +590,8 @@ async fn audit_tx(
 ) -> ApiResult<()> {
     sqlx::query(
         "INSERT INTO admin_audit_log \
-         (actor_type, actor_id, action, target_type, target_id, details, created_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         (actor_type, actor_id, action, target_type, target_id, details, ip, user_agent, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(actor_type)
     .bind(actor_id)
@@ -468,6 +599,8 @@ async fn audit_tx(
     .bind(target_type)
     .bind(target_id)
     .bind(details.to_string())
+    .bind(&client.ip)
+    .bind(&client.user_agent)
     .bind(now())
     .execute(&mut **tx)
     .await
@@ -590,8 +723,30 @@ async fn rate_limit(State(state): State<AppState>, req: Request, next: Next) -> 
 
 // ---------- public / device endpoints ----------
 
-async fn health() -> Json<Value> {
-    Json(json!({ "status": "ok", "service": "pronet-server", "version": VERSION }))
+/// Minimal public health check: no version, service or environment
+/// details for unauthenticated callers to fingerprint. Still verifies
+/// the database answers, so orchestrators (Docker HEALTHCHECK) get a
+/// truthful signal: 200 `{"status":"ok"}` or 503 `{"status":"error"}`.
+async fn health(State(state): State<AppState>) -> impl IntoResponse {
+    match sqlx::query_scalar::<_, i64>("SELECT 1")
+        .fetch_one(&state.pool)
+        .await
+    {
+        Ok(_) => (StatusCode::OK, Json(json!({ "status": "ok" }))),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": "error" })),
+        ),
+    }
+}
+
+/// The OpenAPI description of this API, served from the copy in the repo
+/// root so the deployed binary and the published spec cannot drift.
+async fn openapi_yaml() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "application/yaml; charset=utf-8")],
+        include_str!("../openapi.yaml"),
+    )
 }
 
 #[derive(Deserialize)]
@@ -829,6 +984,7 @@ async fn device_self(
 /// record the change for nodes and audit it, all in one transaction.
 async fn rotate_device_token(
     state: &AppState,
+    client: &ClientInfo,
     device_id: &str,
     actor_type: &str,
     actor_id: &str,
@@ -874,6 +1030,7 @@ async fn rotate_device_token(
     .await?;
     audit_tx(
         &mut tx,
+        client,
         actor_type,
         actor_id,
         "device_token_rotated",
@@ -891,6 +1048,7 @@ async fn rotate_device_token(
 /// the changes-feed entry and the audit row.
 async fn revoke_device(
     state: &AppState,
+    client: &ClientInfo,
     device_id: &str,
     actor_type: &str,
     actor_id: &str,
@@ -928,6 +1086,7 @@ async fn revoke_device(
     .await?;
     audit_tx(
         &mut tx,
+        client,
         actor_type,
         actor_id,
         "device_revoked",
@@ -944,24 +1103,26 @@ async fn revoke_device(
 /// working as soon as this returns; the new one is shown exactly once.
 async fn device_rotate_token(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let auth = auth_device(&state, &headers).await?;
     require_own_device(&auth, &id)?;
-    let token = rotate_device_token(&state, &id, "device", &id).await?;
+    let token = rotate_device_token(&state, &client, &id, "device", &id).await?;
     Ok(Json(json!({ "device_id": id, "device_token": token })))
 }
 
 /// Self-service revocation (e.g. "log out this device everywhere").
 async fn device_revoke_self(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let auth = auth_device(&state, &headers).await?;
     require_own_device(&auth, &id)?;
-    let change_id = revoke_device(&state, &id, "device", &id).await?;
+    let change_id = revoke_device(&state, &client, &id, "device", &id).await?;
     Ok(Json(json!({ "ok": true, "change_id": change_id })))
 }
 
@@ -1186,7 +1347,9 @@ async fn node_usage(
         // Daily aggregation (separate from raw reports), attributed to the
         // UTC day the traffic period ended. A node clock running into the
         // future is clamped to server time so traffic can never be booked
-        // into a future day (which would dodge today's cap); old period_end
+        // into a future day (which would dodge today's cap) -- even inside
+        // the skew tolerance, which only decides whether the drift is
+        // flagged as a broken clock in the response. Old period_end
         // values are honoured for offline backfill.
         let attributed_end = body.period_end.min(now());
         sqlx::query(
@@ -1232,6 +1395,10 @@ async fn node_usage(
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
+    // Clock-skew reporting: the node can compare period_end against
+    // server_time and fix its clock; operators see skew beyond the
+    // tolerance flagged instead of silently clamped.
+    let clock_skew_seconds = body.period_end - now();
     Ok(Json(json!({
         "accepted": true,
         "duplicate": false,
@@ -1239,6 +1406,9 @@ async fn node_usage(
         "reason": reason,
         "delta_uplink_bytes": delta_up,
         "delta_downlink_bytes": delta_down,
+        "server_time": now(),
+        "clock_skew_seconds": clock_skew_seconds,
+        "clock_skew_exceeded": clock_skew_seconds > state.config.clock_skew_tolerance_secs,
     })))
 }
 
@@ -1384,9 +1554,10 @@ struct AdminLogin {
 
 async fn admin_login(
     State(state): State<AppState>,
+    client: ClientInfo,
     Json(body): Json<AdminLogin>,
 ) -> ApiResult<Json<Value>> {
-    let row = sqlx::query("SELECT id, password_hash FROM admins WHERE username = ?")
+    let row = sqlx::query("SELECT id, password_hash, role FROM admins WHERE username = ?")
         .bind(&body.username)
         .fetch_optional(&state.pool)
         .await
@@ -1398,12 +1569,43 @@ async fn admin_login(
             "invalid username or password",
         )
     };
-    let row = row.ok_or_else(invalid)?;
+    // Failed logins are audit-logged with IP/User-Agent too: that is
+    // exactly the trail needed to spot credential stuffing. The attempted
+    // username is attacker-controlled, so it is truncated.
+    let audit_failed = |state: &AppState, client: &ClientInfo, username: &str| {
+        let pool = state.pool.clone();
+        let (ip, ua) = (client.ip.clone(), client.user_agent.clone());
+        let actor: String = username.chars().take(128).collect();
+        async move {
+            let _ = sqlx::query(
+                "INSERT INTO admin_audit_log \
+                 (actor_type, actor_id, action, target_type, target_id, details, ip, user_agent, created_at) \
+                 VALUES ('admin', ?, 'admin_login_failed', 'admin', NULL, '{}', ?, ?, ?)",
+            )
+            .bind(actor)
+            .bind(ip)
+            .bind(ua)
+            .bind(now())
+            .execute(&pool)
+            .await;
+        }
+    };
+    let row = match row {
+        Some(r) => r,
+        None => {
+            audit_failed(&state, &client, &body.username).await;
+            return Err(invalid());
+        }
+    };
     let stored: String = row.get("password_hash");
     let parsed = PasswordHash::new(&stored).map_err(|_| invalid())?;
-    Argon2::default()
+    if Argon2::default()
         .verify_password(body.password.as_bytes(), &parsed)
-        .map_err(|_| invalid())?;
+        .is_err()
+    {
+        audit_failed(&state, &client, &body.username).await;
+        return Err(invalid());
+    }
 
     let token = format!("pna_{}", random_hex(32));
     let expires = now() + state.config.admin_session_ttl_secs;
@@ -1419,15 +1621,22 @@ async fn admin_login(
     .map_err(db_err)?;
     let _ = sqlx::query(
         "INSERT INTO admin_audit_log \
-         (actor_type, actor_id, action, target_type, target_id, details, created_at) \
-         VALUES ('admin', ?, 'admin_login', 'admin', ?, '{}', ?)",
+         (actor_type, actor_id, action, target_type, target_id, details, ip, user_agent, created_at) \
+         VALUES ('admin', ?, 'admin_login', 'admin', ?, '{}', ?, ?, ?)",
     )
     .bind(&body.username)
     .bind(row.get::<String, _>("id"))
+    .bind(&client.ip)
+    .bind(&client.user_agent)
     .bind(now())
     .execute(&state.pool)
     .await;
-    Ok(Json(json!({ "admin_token": token, "expires_at": expires })))
+    Ok(Json(json!({
+        "admin_token": token,
+        "expires_at": expires,
+        "username": body.username,
+        "role": row.get::<String, _>("role"),
+    })))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -1488,7 +1697,8 @@ async fn admin_list_configs(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    auth_admin(&state, &headers).await?;
+    // Share links are secrets: support/viewer never see them.
+    auth_admin(&state, &headers).await?.require_admin()?;
     let rows = sqlx::query("SELECT * FROM configs ORDER BY sort_order, created_at")
         .fetch_all(&state.pool)
         .await
@@ -1500,10 +1710,12 @@ async fn admin_list_configs(
 
 async fn admin_create_config(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Json(input): Json<ConfigInput>,
 ) -> ApiResult<impl IntoResponse> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_admin()?;
     validate_config(&input)?;
     let id = new_id("cfg");
     let mut tx = state.pool.begin().await.map_err(db_err)?;
@@ -1526,6 +1738,7 @@ async fn admin_create_config(
     .map_err(db_err)?;
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "config_created",
@@ -1540,11 +1753,13 @@ async fn admin_create_config(
 
 async fn admin_update_config(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<ConfigInput>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_admin()?;
     validate_config(&input)?;
     let mut tx = state.pool.begin().await.map_err(db_err)?;
     let result = sqlx::query(
@@ -1572,6 +1787,7 @@ async fn admin_update_config(
     }
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "config_updated",
@@ -1586,10 +1802,12 @@ async fn admin_update_config(
 
 async fn admin_delete_config(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_admin()?;
     let mut tx = state.pool.begin().await.map_err(db_err)?;
     let result = sqlx::query("DELETE FROM configs WHERE id = ?")
         .bind(&id)
@@ -1605,6 +1823,7 @@ async fn admin_delete_config(
     }
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "config_deleted",
@@ -1670,11 +1889,13 @@ struct RenewInput {
 /// extends the end; renewing a revoked/expired one starts a new window now.
 async fn admin_renew_user(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<RenewInput>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_support()?;
     if input.days <= 0 || input.days > 3650 {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -1757,6 +1978,7 @@ async fn admin_renew_user(
     .await?;
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "subscription_renewed",
@@ -1785,10 +2007,12 @@ async fn admin_renew_user(
 /// row commit together. Nodes learn about it on their next changes poll.
 async fn admin_revoke_user(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_support()?;
     let mut tx = state
         .pool
         .begin_with("BEGIN IMMEDIATE")
@@ -1817,6 +2041,7 @@ async fn admin_revoke_user(
     .await?;
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "subscription_revoked",
@@ -1831,10 +2056,12 @@ async fn admin_revoke_user(
 
 async fn admin_activate_user(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_support()?;
     let mut tx = state
         .pool
         .begin_with("BEGIN IMMEDIATE")
@@ -1863,6 +2090,7 @@ async fn admin_activate_user(
     .await?;
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "subscription_activated",
@@ -1882,11 +2110,13 @@ struct CapInput {
 
 async fn admin_set_cap(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(input): Json<CapInput>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_support()?;
     if input.daily_cap_bytes < 0 {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -1923,6 +2153,7 @@ async fn admin_set_cap(
     .await?;
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "cap_changed",
@@ -1943,10 +2174,12 @@ struct NodeInput {
 
 async fn admin_create_node(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Json(input): Json<NodeInput>,
 ) -> ApiResult<impl IntoResponse> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_admin()?;
     if input.name.trim().is_empty() {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -1970,6 +2203,7 @@ async fn admin_create_node(
     .map_err(db_err)?;
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "node_created",
@@ -1991,51 +2225,134 @@ async fn admin_list_nodes(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     auth_admin(&state, &headers).await?;
-    let rows = sqlx::query(
-        "SELECT id, name, region, last_seen_at, created_at, last_report_at, \
-         last_ack_cursor, last_ack_at, applied_config_version, key_rotated_at, \
-         (SELECT COALESCE(MAX(id), 0) FROM changes) AS latest_change_id, \
-         (SELECT COALESCE(MAX(updated_at), 0) FROM configs) AS expected_config_version \
-         FROM nodes ORDER BY created_at",
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(db_err)?;
-    let nodes: Vec<Value> = rows
-        .iter()
-        .map(|r| {
-            json!({
-                "id": r.get::<String, _>("id"),
-                "name": r.get::<String, _>("name"),
-                "region": r.get::<Option<String>, _>("region"),
-                "last_seen_at": r.get::<Option<i64>, _>("last_seen_at"),
-                "created_at": r.get::<i64, _>("created_at"),
-                "last_report_at": r.get::<Option<i64>, _>("last_report_at"),
-                "last_ack_cursor": r.get::<i64, _>("last_ack_cursor"),
-                "last_ack_at": r.get::<Option<i64>, _>("last_ack_at"),
-                "pending_changes": (r.get::<i64, _>("latest_change_id")
-                    - r.get::<i64, _>("last_ack_cursor")).max(0),
-                "applied_config_version": r.get::<Option<i64>, _>("applied_config_version"),
-                "expected_config_version": r.get::<i64, _>("expected_config_version"),
-                "config_drift": match r.get::<Option<i64>, _>("applied_config_version") {
-                    Some(v) => v != r.get::<i64, _>("expected_config_version"),
-                    None => false,
-                },
-                "key_rotated_at": r.get::<Option<i64>, _>("key_rotated_at"),
-            })
-        })
-        .collect();
+    let rows = sqlx::query(&format!("{NODE_SELECT} ORDER BY created_at"))
+        .fetch_all(&state.pool)
+        .await
+        .map_err(db_err)?;
+    let nodes: Vec<Value> = rows.iter().map(node_json).collect();
     Ok(Json(json!({ "nodes": nodes })))
+}
+
+/// Node health score, 0-100, from signals the backend actually has:
+/// heartbeat freshness (50), change-feed ack lag (25), config drift (15)
+/// and usage-report recency (10). A node that has never been seen scores
+/// `null` ("unknown") rather than 0, so a freshly created node is not
+/// indistinguishable from a dead one. This is an operator signal for
+/// spotting sick nodes, not a routing input yet.
+fn node_health_score(
+    last_seen_at: Option<i64>,
+    last_report_at: Option<i64>,
+    pending_changes: i64,
+    config_drift: bool,
+    applied_config_version: Option<i64>,
+) -> (Option<i64>, &'static str) {
+    let Some(seen) = last_seen_at else {
+        return (None, "unknown");
+    };
+    let ts = now();
+    let seen_age = (ts - seen).max(0);
+    let freshness = match seen_age {
+        0..=300 => 50,
+        301..=900 => 35,
+        901..=1800 => 20,
+        1801..=3600 => 10,
+        _ => 0,
+    };
+    let ack = match pending_changes {
+        0 => 25,
+        1..=5 => 18,
+        6..=20 => 10,
+        _ => 0,
+    };
+    let config = if config_drift {
+        0
+    } else if applied_config_version.is_some() {
+        15
+    } else {
+        7 // never reported a version: unknown, not proven drifted
+    };
+    let reporting = match last_report_at {
+        Some(t) if ts - t <= 3600 => 10,
+        Some(t) if ts - t <= 86_400 => 5,
+        Some(_) => 0,
+        None => 5, // no traffic yet is not proof of sickness
+    };
+    let score = freshness + ack + config + reporting;
+    let status = if score >= 80 {
+        "healthy"
+    } else if score >= 50 {
+        "degraded"
+    } else {
+        "unhealthy"
+    };
+    (Some(score), status)
+}
+
+fn node_json(r: &sqlx::sqlite::SqliteRow) -> Value {
+    let pending = (r.get::<i64, _>("latest_change_id") - r.get::<i64, _>("last_ack_cursor")).max(0);
+    let drift = match r.get::<Option<i64>, _>("applied_config_version") {
+        Some(v) => v != r.get::<i64, _>("expected_config_version"),
+        None => false,
+    };
+    let (score, status) = node_health_score(
+        r.get("last_seen_at"),
+        r.get("last_report_at"),
+        pending,
+        drift,
+        r.get("applied_config_version"),
+    );
+    json!({
+        "id": r.get::<String, _>("id"),
+        "name": r.get::<String, _>("name"),
+        "region": r.get::<Option<String>, _>("region"),
+        "last_seen_at": r.get::<Option<i64>, _>("last_seen_at"),
+        "created_at": r.get::<i64, _>("created_at"),
+        "last_report_at": r.get::<Option<i64>, _>("last_report_at"),
+        "last_ack_cursor": r.get::<i64, _>("last_ack_cursor"),
+        "last_ack_at": r.get::<Option<i64>, _>("last_ack_at"),
+        "pending_changes": pending,
+        "applied_config_version": r.get::<Option<i64>, _>("applied_config_version"),
+        "expected_config_version": r.get::<i64, _>("expected_config_version"),
+        "config_drift": drift,
+        "key_rotated_at": r.get::<Option<i64>, _>("key_rotated_at"),
+        "health_score": score,
+        "health_status": status,
+    })
+}
+
+const NODE_SELECT: &str = "SELECT id, name, region, last_seen_at, created_at, last_report_at, \
+     last_ack_cursor, last_ack_at, applied_config_version, key_rotated_at, \
+     (SELECT COALESCE(MAX(id), 0) FROM changes) AS latest_change_id, \
+     (SELECT COALESCE(MAX(updated_at), 0) FROM configs) AS expected_config_version \
+     FROM nodes";
+
+/// One node's health: same fields as the list row, for panel detail views
+/// and external monitoring. Any admin role may read it (no secrets).
+async fn admin_node_health(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(node_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    auth_admin(&state, &headers).await?;
+    let row = sqlx::query(&format!("{NODE_SELECT} WHERE id = ?"))
+        .bind(&node_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "node_not_found", "node not found"))?;
+    Ok(Json(node_json(&row)))
 }
 
 /// Rotate a node's key: the old key dies immediately, the new one is
 /// shown exactly once, and the rotation lands in the audit log.
 async fn admin_rotate_node_key(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(node_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
+    admin.require_admin()?;
     let key = format!("pnk_{}", random_hex(32));
     let mut tx = state.pool.begin().await.map_err(db_err)?;
     let done = sqlx::query("UPDATE nodes SET key_hash = ?, key_rotated_at = ? WHERE id = ?")
@@ -2054,6 +2371,7 @@ async fn admin_rotate_node_key(
     }
     audit_tx(
         &mut tx,
+        &client,
         "admin",
         &admin.username,
         "node_key_rotated",
@@ -2197,11 +2515,13 @@ async fn admin_list_user_devices(
 /// Admin revocation of any device; propagates to nodes via the changes feed.
 async fn admin_revoke_device(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
-    let change_id = revoke_device(&state, &id, "admin", &admin.username).await?;
+    admin.require_support()?;
+    let change_id = revoke_device(&state, &client, &id, "admin", &admin.username).await?;
     Ok(Json(json!({ "ok": true, "change_id": change_id })))
 }
 
@@ -2209,11 +2529,13 @@ async fn admin_revoke_device(
 /// admin can hand it to the device owner. The old token dies immediately.
 async fn admin_rotate_device_token(
     State(state): State<AppState>,
+    client: ClientInfo,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let admin = auth_admin(&state, &headers).await?;
-    let token = rotate_device_token(&state, &id, "admin", &admin.username).await?;
+    admin.require_support()?;
+    let token = rotate_device_token(&state, &client, &id, "admin", &admin.username).await?;
     Ok(Json(json!({ "device_id": id, "device_token": token })))
 }
 
@@ -2230,10 +2552,11 @@ async fn admin_audit_log(
     headers: HeaderMap,
     Query(q): Query<AuditQuery>,
 ) -> ApiResult<Json<Value>> {
-    auth_admin(&state, &headers).await?;
+    // The audit log contains actor IPs/User-Agents: admin only.
+    auth_admin(&state, &headers).await?.require_admin()?;
     let limit = q.limit.unwrap_or(100).clamp(1, 500);
     let rows = sqlx::query(
-        "SELECT id, actor_type, actor_id, action, target_type, target_id, details, created_at \
+        "SELECT id, actor_type, actor_id, action, target_type, target_id, details, ip, user_agent, created_at \
          FROM admin_audit_log WHERE (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?",
     )
     .bind(q.cursor)
@@ -2254,6 +2577,8 @@ async fn admin_audit_log(
                 "target_id": r.get::<Option<String>, _>("target_id"),
                 "details": serde_json::from_str::<Value>(&r.get::<String, _>("details"))
                     .unwrap_or(Value::Null),
+                "ip": r.get::<Option<String>, _>("ip"),
+                "user_agent": r.get::<Option<String>, _>("user_agent"),
                 "created_at": r.get::<i64, _>("created_at"),
             })
         })

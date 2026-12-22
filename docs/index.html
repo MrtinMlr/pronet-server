@@ -592,7 +592,7 @@ fa:{appName:"ProNet",adminPanel:"پنل مدیریت",loginTitle:"ورود مد�
  rotateNodeKey:"چرخش کلید",rotateNodeKeyQ:"کلید این نود چرخانده شود؟",
  rotateNodeKeySub:"کلید قبلی فوراً از کار می‌افتد و نود تا وقتی کلید جدید را نگیرد وصل نمی‌شود.",
  newNodeKey:"کلید جدید نود",rbacTitle:"نقش‌ها و دسترسی",
- rbacNote:"بک‌اند فعلی یک حساب مدیر دارد و نقش‌بندی (RBAC) ندارد؛ همه عملیات مدیر در گزارش رویدادها ثبت می‌شود. نقش‌های جدا وقتی اضافه می‌شوند که بک‌اند آن‌ها را پشتیبانی کند.",
+ rbacNote:"نقش‌ها: مدیر (دسترسی کامل، شامل لینک کانفیگ‌ها و گزارش رویدادها)، پشتیبانی (عملیات کاربر و دستگاه، بدون لینک و کلید) و بیننده (فقط خواندن). همه عملیات با IP و User-Agent در گزارش رویدادها ثبت می‌شود.",
  shortcuts:"میان‌برهای صفحه‌کلید",scPalette:"پالت دستور",scSearch:"تمرکز روی جست‌وجوی بخش",scClose:"بستن پنجره",
  goSection:"رفتن به بخش",cmdRefresh:"بازنشانی داده‌ها",cmdTheme:"تغییر تم",cmdLang:"تغییر زبان",
  statsSource:"آمار از endpoint واقعی بک‌اند",statsDemo:"آمار از داده نمونه محاسبه شده",
@@ -681,7 +681,7 @@ en:{appName:"ProNet",adminPanel:"Admin panel",loginTitle:"Admin sign in",loginSu
  rotateNodeKey:"Rotate node key",rotateNodeKeyQ:"Rotate this node's key?",
  rotateNodeKeySub:"The old key dies immediately and the node cannot connect until it gets the new key.",
  newNodeKey:"New node key",rbacTitle:"Roles & access",
- rbacNote:"The backend currently has a single admin account and no role-based access control; every admin action is written to the audit log. Separate roles will be added when the backend supports them.",
+ rbacNote:"Roles: admin (everything, including config share links and the audit log), support (user/device operations, no share links or node keys) and viewer (read-only). Every action is audit-logged with IP and User-Agent.",
  shortcuts:"Keyboard shortcuts",scPalette:"Command palette",scSearch:"Focus section search",scClose:"Close dialog",
  goSection:"Go to section",cmdRefresh:"Refresh data",cmdTheme:"Toggle theme",cmdLang:"Toggle language",
  statsSource:"Stats from the real backend endpoint",statsDemo:"Stats computed from sample data",
@@ -697,7 +697,7 @@ const store={
 const S={
  lang:store.get("lang","fa"), theme:store.get("theme","system"),
  apiBase:store.get("api","/api/v1"),
- mode:null, token:null, username:null, sessionEnds:null,
+ mode:null, token:null, username:null, role:null, sessionEnds:null,
  section:"dashboard", loading:false,
  data:{users:[],configs:[],nodes:[],daily:[],audit:[],devices:{},nodeUsage:{}},
  ui:{userSearch:"",userState:"",configSearch:"",configCountry:"",configProtocol:"",auditFilter:"",
@@ -751,12 +751,13 @@ async function api(path,opts){opts=opts||{};const ctl=new AbortController();cons
  }finally{clearTimeout(to)}}
 async function loadReal(){S.loading=true;S.loadError=null;render();
  try{const t0=performance.now();
+  const isAdmin=S.role==="admin";
   const[users,configs,nodes,usage,audit,stats,health]=await Promise.all([
-   api("/admin/users"),api("/admin/configs"),api("/admin/nodes"),
-   api("/admin/usage?days=366"),api("/admin/audit-log?limit=200"),
+   api("/admin/users"),isAdmin?api("/admin/configs"):Promise.resolve({configs:[]}),api("/admin/nodes"),
+   api("/admin/usage?days=366"),isAdmin?api("/admin/audit-log?limit=200"):Promise.resolve({entries:[]}),
    api("/admin/stats").catch(()=>null),api("/health").catch(()=>null)]);
   S.apiLatency=Math.round(performance.now()-t0);
-  S.ui.health=health?{ok:true,service:health.service,version:health.version}:{ok:false,error:"unreachable"};
+  S.ui.health=health?{ok:true}:{ok:false,error:"unreachable"};
   S.data.users=users.users||[];S.data.configs=configs.configs||[];S.data.nodes=nodes.nodes||[];
   S.data.daily=usage.daily||[];S.data.audit=audit.entries||[];S.data.devices={};S.data.nodeUsage={};
   S.stats=stats||computeStats();
@@ -830,7 +831,7 @@ function demoData(){const now=Math.floor(Date.now()/1000),day=86400;
   {id:98,actor_type:"admin",actor_id:"admin",action:"config.created",target_type:"config",target_id:"cfg_06",details:{name:"Istanbul 1",protocol:"ss"},created_at:now-9*day},
   {id:97,actor_type:"device",actor_id:"dev_m4n5o6",action:"device.revoked",target_type:"device",target_id:"dev_m4n5o6",details:{},created_at:now-5*day}];
  return{users,configs,nodes,daily,audit,devices,nodeUsage}}
-function enterDemo(){S.mode="demo";S.username="admin (demo)";S.token=null;S.sessionEnds=null;
+function enterDemo(){S.mode="demo";S.username="admin (demo)";S.role="admin";S.token=null;S.sessionEnds=null;
  S.data=demoData();S.stats=computeStats();S.loadError=null;S.apiLatency=null;S.section=(location.hash.replace("#/","")||"dashboard");
  if(!SECTIONS.includes(S.section))S.section="dashboard";render()}
 function pushAudit(action,targetType,targetId,details){if(S.mode!=="demo")return;
@@ -892,14 +893,14 @@ function alertsHtml(limit){const list=capAlerts().slice(0,limit||50);
 function auditRow(e){return `<div class="list-row">
  <span class="ic-wrap tint-blue" style="width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center">${icon(e.actor_type==="device"?"phone":"shield","sm")}</span>
  <div style="flex:1;min-width:0"><b class="mono" style="direction:ltr">${esc(e.action)}</b>
-  <div class="tiny">${esc(e.actor_id||"")} → ${esc(e.target_type||"")} <span class="mono">${esc(e.target_id||"")}</span></div></div>
+  <div class="tiny">${esc(e.actor_id||"")} → ${esc(e.target_type||"")} <span class="mono">${esc(e.target_id||"")}</span>${e.ip?` · <span class="mono" dir="ltr">${esc(e.ip)}</span>`:""}</div></div>
  <span class="tiny" style="white-space:nowrap">${fmtAgo(e.created_at)}</span></div>`}
 function nodeRow(n,compact){const h=nodeHealth(n);
  const lbl=h==="on"?t("online"):h==="stale"?t("stale"):t("offline");
  const badge=h==="on"?"green":h==="stale"?"amber":"red";
  return `<div class="list-row"><span class="health-dot ${h}"></span>
   <div style="flex:1;min-width:0"><b>${esc(n.name)}</b> <span class="tiny mono">${esc(n.id)}</span>
-   <div class="tiny">${esc(n.region||"—")} · ${t("heartbeat")}: ${fmtAgo(n.last_seen_at)}${n.last_report_at?` · ${t("lastReport")}: ${fmtAgo(n.last_report_at)}`:""}${n.pending_changes?` · ${fmtNum(n.pending_changes)} ${t("pendingChanges")}`:""}${n.config_drift?` · ${t("configDrift")}`:""}</div></div>
+   <div class="tiny">${esc(n.region||"—")} · ${t("heartbeat")}: ${fmtAgo(n.last_seen_at)}${n.last_report_at?` · ${t("lastReport")}: ${fmtAgo(n.last_report_at)}`:""}${n.pending_changes?` · ${fmtNum(n.pending_changes)} ${t("pendingChanges")}`:""}${n.config_drift?` · ${t("configDrift")}`:""}${n.health_score!=null?` · ${fmtNum(n.health_score)}/100`:""}</div></div>
   ${compact?"":`<span class="small muted">${S.data.nodeUsage[n.id]!=null?fmtBytes(S.data.nodeUsage[n.id]):"—"}</span>`}
   <span class="badge ${badge}"><span class="dot"></span>${lbl}</span></div>`}
 /* ================= login ================= */
@@ -943,9 +944,10 @@ function renderLogin(){$("#app").innerHTML=`
   S.apiBase=$("#li-api").value.trim()||"/api/v1";store.set("api",S.apiBase);
   const username=$("#li-user").value.trim();
   try{const r=await api("/admin/login",{method:"POST",body:{username,password:$("#li-pass").value}});
-   S.mode="real";S.token=r.admin_token;S.username=username;S.sessionEnds=r.expires_at;loginError="";
+   S.mode="real";S.token=r.admin_token;S.username=username;S.role=r.role||"admin";S.sessionEnds=r.expires_at;loginError="";
    try{sessionStorage.setItem("pronet-panel-token",S.token);
        sessionStorage.setItem("pronet-panel-user",username);
+       sessionStorage.setItem("pronet-panel-role",S.role);
        sessionStorage.setItem("pronet-panel-exp",String(r.expires_at||""))}catch(_){}
    S.section="dashboard";location.hash="#/dashboard";render();
    await loadReal();
@@ -1423,7 +1425,7 @@ function settingsHtml(){const h=S.ui.health;
    <button class="btn primary" data-action="health" ${h==="checking"?"disabled":""}>${icon("activity","sm")} ${h==="checking"?t("checking"):t("healthCheck")}</button></div>
   ${h&&h!=="checking"?`<div class="alert ${h.ok?"":"red"}" style="margin-top:14px;${h.ok?"background:rgba(47,158,68,.13);color:var(--green)":""}">
    ${icon(h.ok?"check":"x","sm")}<span>${h.ok
-     ?`${t("healthOk")} · ${t("service")}: <span class="mono">${esc(h.service||"")}</span> · ${t("version")}: <span class="mono">${esc(h.version||"")}</span>`
+     ?t("healthOk")
      :t("unhealthy")+" — "+esc(h.error||"")}</span></div>`:""}
  </div>
  <div class="card glass"><h3>${t("adminAccount")}</h3><p class="card-sub">${t("mode")}: ${S.mode==="demo"?t("demoMode")+" ("+t("sampleData")+")":t("realMode")}</p>
@@ -1445,6 +1447,7 @@ function settingsHtml(){const h=S.ui.health;
  </div>
  <div class="card glass"><h3>${t("rbacTitle")}</h3><p class="card-sub">${t("rbacNote")}</p>
   <div class="list-row"><span style="flex:1">${t("username")}</span><b class="mono">${esc(S.username||"—")}</b></div>
+  <div class="list-row"><span style="flex:1">${t("rbacTitle")}</span><b class="mono">${esc(S.role||"—")}</b></div>
   <div class="list-row"><span style="flex:1">${t("audit")}</span>
    <button class="btn ghost sm" data-action="nav" data-v="audit">${t("viewAll")}</button></div>
  </div>
@@ -1543,7 +1546,7 @@ document.addEventListener("click",async e=>{
   case "nav":S.section=v;location.hash="#/"+v;render();window.scrollTo({top:0});break;
   case "chart-days":S.ui.chartDays=parseInt(v,10);render();break;
   case "usage-mode":S.ui.usageMode=v;render();break;
-  case "logout":S.mode=null;S.token=null;S.username=null;S.sessionEnds=null;loginError="";
+  case "logout":S.mode=null;S.token=null;S.username=null;S.role=null;S.sessionEnds=null;loginError="";
    try{sessionStorage.removeItem("pronet-panel-token");sessionStorage.removeItem("pronet-panel-user");
        sessionStorage.removeItem("pronet-panel-exp")}catch(_){}
    location.hash="";render();break;
@@ -1599,7 +1602,7 @@ document.addEventListener("click",async e=>{
   case "save-api":{const inp=$("#set-api");S.apiBase=(inp.value.trim()||"/api/v1");
    store.set("api",S.apiBase);toast(t("apiSaved"));render();break}
   case "health":{S.ui.health="checking";render();
-   try{const r=await api("/health");S.ui.health={ok:true,service:r.service,version:r.version}}
+   try{await api("/health");S.ui.health={ok:true}}
    catch(err){S.ui.health={ok:false,error:err.message}}
    render();break}
   case "export":exportData();break;
@@ -1631,7 +1634,7 @@ window.addEventListener("hashchange",()=>{if(!S.mode)return;
  if(SECTIONS.includes(hashSec))S.section=hashSec;
  if(params.get("demo")==="1"){enterDemo();return}
  try{const tok=sessionStorage.getItem("pronet-panel-token");
-  if(tok){S.mode="real";S.token=tok;S.username=sessionStorage.getItem("pronet-panel-user");
+  if(tok){S.mode="real";S.token=tok;S.username=sessionStorage.getItem("pronet-panel-user");S.role=sessionStorage.getItem("pronet-panel-role")||"admin";
    S.sessionEnds=parseInt(sessionStorage.getItem("pronet-panel-exp")||"",10)||null;
    render();loadReal().catch(()=>{S.mode=null;S.token=null;loginError="unreachable";render()});
    return}}catch(e){}

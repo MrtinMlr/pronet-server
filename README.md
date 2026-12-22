@@ -70,14 +70,27 @@ Key decisions:
 - **Subscriptions have explicit start/end dates.** Renew/revoke/activate/
   cap changes are single transactions that also append the node change and
   an audit-log row.
-- **Admin audit log.** Who did what to which target, when — with no
-  tokens, keys, passwords or config links in the details.
+- **Admin audit log.** Who did what to which target, when, from which
+  IP and User-Agent — with no tokens, keys, passwords or config links in
+  the details. Failed admin logins are logged too. The IP is the TCP
+  peer; `X-Forwarded-For` is honoured only with `TRUST_PROXY_HEADERS=1`
+  (only behind a proxy that overwrites the header).
+- **RBAC roles.** Panel accounts are `admin`, `support` or `viewer`.
+  Only `admin` reads config share links, manages nodes/keys or reads the
+  audit log; `support` runs user/device operations (renew, revoke, cap,
+  device revoke/rotate) and reads operational data; `viewer` is
+  read-only. Neither lower role ever receives share links or node keys.
+  Bootstrap with `ADMIN_*`, `SUPPORT_*` and `VIEWER_*` env pairs.
 - **Separate rate limits** for the user, device, node and admin surfaces,
   each env-configurable.
 - **Secrets are hashed at rest.** Device tokens, node keys and admin session
-  tokens are stored only as SHA-256 hashes and shown exactly once. Config
-  share links are only served to authenticated devices with an active,
-  in-cap subscription, or to an authenticated admin.
+  tokens are stored only as SHA-256 hashes and shown exactly once; admin
+  passwords use Argon2id. The split is deliberate: tokens are 256-bit
+  random values (nothing to brute-force, and a fast hash keeps auth an
+  indexed lookup), passwords are low-entropy human secrets. See
+  `docs/adr/0002-token-hashing.md`. Config share links are only served
+  to authenticated devices with an active, in-cap subscription, or to
+  the `admin` role.
 - **Admin panel built.** The panel UI (dashboard, users/devices, configs,
   nodes, usage, audit log, settings) lives in `panel/` and is published
   from `docs/` at https://mrtinmlr.github.io/pronet-server/ — demo mode
@@ -88,11 +101,14 @@ Key decisions:
   `GET /api/v1/admin/stats` (subscription-state tallies, online devices
   and nodes, traffic totals, pending node changes, cap alerts); API
   error rate is not measured by the backend and the panel says so.
-  There is no finance, revenue, sales or payment section. The backend
-  has a single admin account and no role-based access control yet;
-  every admin action is audit-logged. Node rows show last heartbeat,
-  last usage report, pending (unacked) changes and config-version
-  drift, and node keys can be rotated from the panel.
+  There is no finance, revenue, sales or payment section. Panel
+  accounts have RBAC roles (admin/support/viewer, above); the panel
+  hides secret surfaces for lower roles and the backend enforces it.
+  Every admin action is audit-logged with IP/User-Agent. Node rows show
+  last heartbeat, last usage report, pending (unacked) changes,
+  config-version drift and a health score (0-100 from heartbeat
+  freshness, ack lag, drift and report recency; `null` for a node never
+  seen), and node keys can be rotated from the panel.
 - **Node identity is per-node and rotatable.** Each node has its own key
   (hashed at rest, shown once); `POST /api/v1/admin/nodes/{id}/rotate-key`
   kills the old key immediately. Knowing a `node_id` alone authenticates
@@ -101,10 +117,18 @@ Key decisions:
   deployment**: the binary serves plain HTTP and must sit behind a TLS
   reverse proxy (Caddy/nginx) on a custom domain; node keys and device
   tokens must never cross the network unencrypted.
-- **Rate limits are in-memory, per instance.** Correct for the planned
-  single-instance deployment; if the API is ever scaled to multiple
-  instances, limits must move to a shared layer (reverse proxy or Redis)
-  or each instance will enforce its own bucket.
+- **Rate limits are persisted in the database** (per surface, per
+  identity: IP plus hashed credential), so restarts do not reset them
+  and instances sharing one database share buckets. If the API is ever
+  scaled to multiple instances on separate databases, limits must move
+  to a shared layer (the shared database or Redis).
+- **Minimal health endpoint, structured logs.** `GET /api/v1/health`
+  returns only `{"status":"ok"}` (503 when the database does not
+  answer) — no version or environment fingerprint. The Docker image
+  healthchecks it via `pronet-server healthcheck`. `LOG_FORMAT=json`
+  switches tracing output to structured JSON for log aggregators;
+  tokens and share links are never logged (request paths carry ids
+  only, credentials travel in headers).
 - **No payment or sales.** Subscriptions have state (active / expired /
   revoked), expiry and a daily cap (1 GiB by default), managed by the admin.
   There is no checkout, activation-code selling or payment integration.
@@ -130,8 +154,13 @@ on first start.
 |---|---|---|
 | `DATABASE_URL` | `sqlite://pronet.db` | SQLite database URL |
 | `BIND_ADDR` | `0.0.0.0:8080` | Listen address |
-| `ADMIN_USERNAME` | — | Admin bootstrap username |
+| `ADMIN_USERNAME` | — | Admin bootstrap username (full `admin` role) |
 | `ADMIN_PASSWORD` | — | Admin bootstrap password (Argon2id-hashed at rest) |
+| `SUPPORT_USERNAME` / `SUPPORT_PASSWORD` | — | Optional `support` role account |
+| `VIEWER_USERNAME` / `VIEWER_PASSWORD` | — | Optional `viewer` role account |
+| `LOG_FORMAT` | — | `json` for structured JSON logs |
+| `CLOCK_SKEW_TOLERANCE_SECS` | `300` | Node clock drift before usage reports are flagged |
+| `TRUST_PROXY_HEADERS` | — | `1` to take the audit IP from `X-Forwarded-For` (proxy must overwrite it) |
 | `MAX_DEVICES_PER_USER` | `5` | Device limit per user |
 | `RATE_LIMIT_USER_PER_MINUTE` | `60` | User surface (registration), per identity/min |
 | `RATE_LIMIT_DEVICE_PER_MINUTE` | `240` | Device surface (`/me`, `/subscription`, self-service) |
@@ -140,14 +169,18 @@ on first start.
 | `RATE_LIMIT_PER_MINUTE` | — | Legacy alias for the user-surface limit |
 
 Migrations live in `migrations/` (`0001_init.sql`, `0002_counter_model.sql`,
-`0003_node_ops.sql`)
+`0003_node_ops.sql`, `0004_rate_limits.sql`, `0005_rbac_audit_indexes.sql`)
 and run automatically on startup via sqlx; there is no separate migrate
 step. The database file is created if missing.
 
 ## API
 
-Full endpoint reference: [API.md](API.md). All routes are under `/api/v1`.
+Full endpoint reference: [API.md](API.md); machine-readable
+[OpenAPI document](openapi.yaml), also served by the binary at
+`GET /api/v1/openapi.yaml`. All routes are under `/api/v1`.
 Errors are structured: `{ "error": { "code": "...", "message": "..." } }`.
+See also [CONTRIBUTING.md](CONTRIBUTING.md), [ROADMAP.md](ROADMAP.md),
+[SECURITY.md](SECURITY.md) and the ADRs in `docs/adr/`.
 
 ## Tests
 
@@ -155,7 +188,7 @@ Errors are structured: `{ "error": { "code": "...", "message": "..." } }`.
 cargo test
 ```
 
-23 integration tests against a real SQLite temp-file database cover:
+30 integration tests against a real SQLite temp-file database cover:
 device registration and limits; subscription auth and base64 feed; counter
 usage (duplicate counted once, out-of-order and stale-epoch reports
 ignored, node restart with a new epoch, concurrent duplicate and
@@ -166,8 +199,11 @@ rotation invalidating the old token; admin/self device revocation;
 revocation cursor polling including offline catch-up; wrong node
 credentials; the secret-free admin audit log; separate rate-limit
 buckets per surface; node change-ack with pending-count and
-config-drift visibility; node key rotation killing the old key; and
-reconciliation plus future-clock clamping. Test status honesty: these
+config-drift visibility; node key rotation killing the old key;
+reconciliation plus future-clock clamping; RBAC roles (viewer read-only,
+support without secrets); audit IP/User-Agent including failed logins
+and `X-Forwarded-For` trust; clock-skew flagging; node health score;
+minimal health response; and the served OpenAPI document. Test status honesty: these
 are **locally run** tests. They are reproducible (`cargo test`, pinned
 `Cargo.lock`), but no CI run has verified them yet — see CI below.
 
@@ -184,7 +220,7 @@ are **locally run** tests. They are reproducible (`cargo test`, pinned
 
 ## Status
 
-Backend and admin panel implemented and tested (24/24 integration tests
+Backend and admin panel implemented and tested (30/30 integration tests
 passing locally), panel preview live in demo mode, backend **not
 deployed** and **not yet connected to real VPN nodes** — no node agent
 reports to it yet, and the Android app is not wired to it. Version stays
@@ -193,14 +229,15 @@ TLS, node agent, wiring the Android app to this API, and a real-node
 end-to-end test (usage reporting, counter reset, revoke/renew on a live
 Xray node). VPN nodes themselves are separate infrastructure.
 
-Roadmap (not built, not faked): node health score, config versioning and
-gradual rollout, device session history, admin audit search,
-subscription timeline, node command queue, API metrics, and splitting
-device access/refresh tokens.
+Roadmap (not built, not faked): config versioning and gradual rollout,
+device session history, admin audit search, subscription timeline, node
+command queue, API metrics, and splitting device access/refresh tokens.
+Full list in [ROADMAP.md](ROADMAP.md).
 
 CI: **pending, and not claimed.** A GitHub Actions workflow is prepared
 locally (`.github/workflows/ci.yml`: `cargo fmt --check`, clippy with
-`-D warnings`, `cargo test --locked`), but the GitHub App used for
+`-D warnings`, `cargo test --locked`, `cargo audit`; Dependabot config
+in `.github/dependabot.yml`), but the GitHub App used for
 pushes does not have the Workflows permission, so the file is not in
 this repository and CI does not run. To enable it, the repo owner either
 grants the app the Workflows permission, or adds the file once via the

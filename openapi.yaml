@@ -1,0 +1,794 @@
+openapi: 3.1.0
+info:
+  title: ProNet Server API
+  version: 1.0.0
+  description: |
+    Backend API for the ProNet client, VPN nodes and admin panel.
+    All routes are under `/api/v1`. Timestamps are unix seconds (UTC).
+    Errors are `{ "error": { "code": string, "message": string } }`.
+
+    Auth: device and admin surfaces use `Authorization: Bearer <token>`;
+    nodes use the `X-Node-Key` header. A `device_id` or `node_id` alone
+    never authenticates. Admin accounts have roles: `admin` (everything,
+    including config share links and the audit log), `support`
+    (user/device operations, no secrets) and `viewer` (read-only
+    operational data, no secrets). Role violations return
+    `403 forbidden_role`.
+
+    Rate limits are separate per-surface buckets (user / device / node /
+    admin), per identity per minute; exceeding one returns
+    `429 rate_limited`.
+servers:
+  - url: /api/v1
+security: []
+paths:
+  /health:
+    get:
+      summary: Minimal public health check (no version/environment details)
+      responses:
+        '200':
+          description: Healthy, database answering
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [ok] }
+        '503':
+          description: Database not answering
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [error] }
+  /openapi.yaml:
+    get:
+      summary: This OpenAPI document
+      responses:
+        '200':
+          description: OpenAPI YAML
+          content:
+            application/yaml:
+              schema: { type: string }
+  /devices/register:
+    post:
+      summary: Register a device (anonymous, or linked with a device token)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                platform: { type: string }
+      responses:
+        '201':
+          description: Device token shown exactly once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id: { type: string }
+                  device_id: { type: string }
+                  device_token: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /me:
+    get:
+      summary: Own user, device and subscription state
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: Subscription state and today's usage (UTC day)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Error' }
+  /subscription:
+    get:
+      summary: Config feed for an active, in-cap subscription
+      security: [{ deviceToken: [] }]
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [json] }
+          description: Omit for the default base64 share-link feed.
+      responses:
+        '200':
+          description: Base64 share links, or structured configs with format=json
+          content:
+            text/plain:
+              schema: { type: string }
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configs:
+                    type: array
+                    items: { $ref: '#/components/schemas/Config' }
+                  used_today_bytes: { type: integer }
+                  daily_cap_bytes: { type: integer }
+                  subscription_starts_at: { type: [integer, 'null'] }
+                  subscription_ends_at: { type: [integer, 'null'] }
+                  expires_at: { type: [integer, 'null'] }
+        '401': { $ref: '#/components/responses/Error' }
+        '403':
+          description: subscription_revoked, subscription_expired or daily_cap_exceeded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /devices/{id}:
+    get:
+      summary: Own device metadata (own device only, never the token)
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+      responses:
+        '200':
+          description: Device metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        '403': { $ref: '#/components/responses/Error' }
+  /devices/{id}/rotate-token:
+    post:
+      summary: Rotate own device token (old token dies immediately)
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+      responses:
+        '200':
+          description: New token, shown exactly once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device_id: { type: string }
+                  device_token: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+  /devices/{id}/revoke:
+    post:
+      summary: Revoke own device
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OkChange' }
+        '403': { $ref: '#/components/responses/Error' }
+  /nodes/{id}/usage:
+    post:
+      summary: Report cumulative usage counters (idempotent by report_id)
+      security: [{ nodeKey: [] }]
+      parameters: [{ $ref: '#/components/parameters/NodeId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UsageReport' }
+      responses:
+        '200':
+          description: >
+            Accepted. Duplicate, out-of-order and stale-epoch reports are
+            acknowledged without double-counting. `clock_skew_seconds` is
+            period_end minus server time; beyond the configured tolerance
+            `clock_skew_exceeded` is true (traffic is still clamped to
+            server time, never booked into a future day).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted: { type: boolean }
+                  duplicate: { type: boolean }
+                  applied: { type: boolean }
+                  reason:
+                    type: string
+                    enum: [applied, duplicate, out_of_order, stale_epoch]
+                  delta_uplink_bytes: { type: integer }
+                  delta_downlink_bytes: { type: integer }
+                  server_time: { type: integer }
+                  clock_skew_seconds: { type: integer }
+                  clock_skew_exceeded: { type: boolean }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /nodes/{id}/heartbeat:
+    post:
+      summary: Node heartbeat, config version and change ack
+      security: [{ nodeKey: [] }]
+      parameters: [{ $ref: '#/components/parameters/NodeId' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                applied_config_version: { type: integer }
+                ack_cursor: { type: integer }
+      responses:
+        '200':
+          description: Server time and expected config version (drift check)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  server_time: { type: integer }
+                  expected_config_version: { type: integer }
+        '401': { $ref: '#/components/responses/Error' }
+  /nodes/{id}/changes:
+    get:
+      summary: Revocation/subscription change feed (cursor polling)
+      security: [{ nodeKey: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/NodeId' }
+        - name: cursor
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100, maximum: 500 }
+      responses:
+        '200':
+          description: Changes in order plus next_cursor; payloads are secret-free
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        kind:
+                          type: string
+                          enum: [subscription_revoked, subscription_renewed,
+                                 subscription_activated, cap_changed,
+                                 device_revoked, device_token_rotated]
+                        user_id: { type: [string, 'null'] }
+                        device_id: { type: [string, 'null'] }
+                        payload: { type: object }
+                        created_at: { type: integer }
+                  next_cursor: { type: integer }
+                  server_time: { type: integer }
+        '401': { $ref: '#/components/responses/Error' }
+  /nodes/{id}/revocations:
+    get:
+      summary: Alias of /nodes/{id}/changes
+      security: [{ nodeKey: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/NodeId' }
+        - name: cursor
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100, maximum: 500 }
+      responses:
+        '200': { description: 'Same as the changes feed above' }
+        '401': { $ref: '#/components/responses/Error' }
+  /nodes/{id}/changes/ack:
+    post:
+      summary: Acknowledge applied changes up to a cursor
+      security: [{ nodeKey: [] }]
+      parameters: [{ $ref: '#/components/parameters/NodeId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cursor]
+              properties:
+                cursor: { type: integer }
+      responses:
+        '200':
+          description: Ack recorded (monotonic)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  acked_cursor: { type: integer }
+        '401': { $ref: '#/components/responses/Error' }
+  /admin/login:
+    post:
+      summary: Admin-panel login (any role); failed attempts are audit-logged
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: Session token (12 h) and the account role
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  admin_token: { type: string }
+                  expires_at: { type: integer }
+                  username: { type: string }
+                  role: { type: string, enum: [admin, support, viewer] }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /admin/stats:
+    get:
+      summary: Dashboard aggregate counters (any role; counts only)
+      security: [{ adminToken: [] }]
+      responses:
+        '200': { description: User/device/node/config/usage tallies and cap alerts }
+        '401': { $ref: '#/components/responses/Error' }
+  /admin/configs:
+    get:
+      summary: List configs including share links (admin role only)
+      security: [{ adminToken: [] }]
+      responses:
+        '200':
+          description: All configs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configs:
+                    type: array
+                    items: { $ref: '#/components/schemas/Config' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Create a config (admin role only)
+      security: [{ adminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfigInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/configs/{id}:
+    put:
+      summary: Replace a config (admin role only)
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfigInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Delete a config (admin role only)
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/users:
+    get:
+      summary: List users with subscription state and today's usage (any role)
+      security: [{ adminToken: [] }]
+      responses:
+        '200': { description: Users with state, dates, cap, usage, device count }
+        '401': { $ref: '#/components/responses/Error' }
+  /admin/users/{id}/renew:
+    post:
+      summary: Renew a subscription atomically (support or admin)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: { type: integer, minimum: 1, maximum: 3650 }
+                daily_cap_bytes: { type: integer, minimum: 0 }
+      responses:
+        '200': { description: New window, cap and change_id }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/users/{id}/revoke:
+    post:
+      summary: Revoke a subscription (support or admin)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OkChange' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/users/{id}/activate:
+    post:
+      summary: Undo a subscription revoke (support or admin)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OkChange' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/users/{id}/cap:
+    put:
+      summary: Set the daily cap (support or admin)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [daily_cap_bytes]
+              properties:
+                daily_cap_bytes: { type: integer, minimum: 0 }
+      responses:
+        '200': { $ref: '#/components/responses/OkChange' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/users/{id}/devices:
+    get:
+      summary: A user's devices, never tokens (any role)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      responses:
+        '200':
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items: { $ref: '#/components/schemas/Device' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/devices/{id}/revoke:
+    post:
+      summary: Revoke any device (support or admin)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+      responses:
+        '200': { $ref: '#/components/responses/OkChange' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/devices/{id}/rotate-token:
+    post:
+      summary: Rotate any device token, shown once (support or admin)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+      responses:
+        '200':
+          description: New token, shown exactly once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device_id: { type: string }
+                  device_token: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/nodes:
+    get:
+      summary: List nodes with health score, never keys (any role)
+      security: [{ adminToken: [] }]
+      responses:
+        '200':
+          description: Nodes with heartbeat, ack lag, drift and health_score
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nodes:
+                    type: array
+                    items: { $ref: '#/components/schemas/Node' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Create a node, key shown once (admin role only)
+      security: [{ adminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                region: { type: string }
+      responses:
+        '201':
+          description: Node id and key (shown exactly once)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  node_key: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/nodes/{id}/health:
+    get:
+      summary: One node's health score and signals (any role)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/NodeId' }]
+      responses:
+        '200':
+          description: Node row including health_score (null if never seen)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Node' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/nodes/{id}/rotate-key:
+    post:
+      summary: Rotate a node key, shown once (admin role only)
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/NodeId' }]
+      responses:
+        '200':
+          description: New key; the old key dies immediately
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  node_key: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /admin/usage:
+    get:
+      summary: Daily usage aggregates (any role)
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: user_id
+          in: query
+          schema: { type: string }
+        - name: days
+          in: query
+          schema: { type: integer, default: 7, minimum: 1, maximum: 366 }
+      responses:
+        '200': { description: Daily upload/download per user }
+        '401': { $ref: '#/components/responses/Error' }
+  /admin/usage/reconciliation:
+    get:
+      summary: Daily aggregation vs raw counter reports (any role)
+      security: [{ adminToken: [] }]
+      responses:
+        '200':
+          description: ok flag, checked_rows and any mismatch rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  checked_rows: { type: integer }
+                  mismatches: { type: array, items: { type: object } }
+        '401': { $ref: '#/components/responses/Error' }
+  /admin/audit-log:
+    get:
+      summary: Admin audit log with actor IP/User-Agent (admin role only)
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100, maximum: 500 }
+        - name: cursor
+          in: query
+          schema: { type: integer }
+          description: Page to entries older than this id.
+      responses:
+        '200':
+          description: Entries newest first; details never contain secrets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEntry' }
+                  next_cursor: { type: [integer, 'null'] }
+        '403': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+      description: Device token from registration.
+    adminToken:
+      type: http
+      scheme: bearer
+      description: Admin-panel session token from /admin/login.
+    nodeKey:
+      type: apiKey
+      in: header
+      name: X-Node-Key
+      description: Per-node key, shown once at creation/rotation.
+  parameters:
+    DeviceId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    NodeId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Ok:
+      description: Done
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              ok: { type: boolean }
+    OkChange:
+      description: Done; change_id is the node-visible change cursor
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              ok: { type: boolean }
+              change_id: { type: integer }
+    Error:
+      description: Structured error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+    Me:
+      type: object
+      properties:
+        user_id: { type: string }
+        device_id: { type: string }
+        subscription:
+          type: object
+          properties:
+            state: { type: string, enum: [active, expired, revoked] }
+            subscription_starts_at: { type: [integer, 'null'] }
+            subscription_ends_at: { type: [integer, 'null'] }
+            expires_at: { type: [integer, 'null'] }
+            daily_cap_bytes: { type: integer }
+            used_today_bytes: { type: integer }
+    Config:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        protocol:
+          type: string
+          enum: [vless, vmess, trojan, ss, wireguard, hysteria2]
+        share_link: { type: string }
+        country: { type: [string, 'null'] }
+        city: { type: [string, 'null'] }
+        enabled: { type: boolean }
+        sort_order: { type: integer }
+        created_at: { type: integer }
+        updated_at: { type: integer }
+    ConfigInput:
+      type: object
+      required: [name, protocol, share_link]
+      properties:
+        name: { type: string, maxLength: 120 }
+        protocol:
+          type: string
+          enum: [vless, vmess, trojan, ss, wireguard, hysteria2]
+        share_link: { type: string, maxLength: 4096 }
+        country: { type: string }
+        city: { type: string }
+        enabled: { type: boolean }
+        sort_order: { type: integer }
+    Device:
+      type: object
+      properties:
+        device_id: { type: string }
+        user_id: { type: string }
+        name: { type: [string, 'null'] }
+        platform: { type: [string, 'null'] }
+        created_at: { type: integer }
+        last_seen_at: { type: [integer, 'null'] }
+        revoked_at: { type: [integer, 'null'] }
+        token_rotated_at: { type: [integer, 'null'] }
+    UsageReport:
+      type: object
+      required: [report_id, user_id, counter_epoch, counter_sequence,
+                 cumulative_uplink_bytes, cumulative_downlink_bytes, period_end]
+      properties:
+        report_id: { type: string }
+        user_id: { type: string }
+        device_id: { type: [string, 'null'] }
+        counter_epoch: { type: integer, minimum: 0 }
+        counter_sequence: { type: integer, minimum: 0 }
+        cumulative_uplink_bytes: { type: integer, minimum: 0 }
+        cumulative_downlink_bytes: { type: integer, minimum: 0 }
+        period_end: { type: integer, minimum: 1 }
+    Node:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        region: { type: [string, 'null'] }
+        last_seen_at: { type: [integer, 'null'] }
+        created_at: { type: integer }
+        last_report_at: { type: [integer, 'null'] }
+        last_ack_cursor: { type: integer }
+        last_ack_at: { type: [integer, 'null'] }
+        pending_changes: { type: integer }
+        applied_config_version: { type: [integer, 'null'] }
+        expected_config_version: { type: integer }
+        config_drift: { type: boolean }
+        key_rotated_at: { type: [integer, 'null'] }
+        health_score:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 100
+          description: Null when the node has never been seen.
+        health_status:
+          type: string
+          enum: [healthy, degraded, unhealthy, unknown]
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        actor_type: { type: string, enum: [admin, device] }
+        actor_id: { type: string }
+        action: { type: string }
+        target_type: { type: string }
+        target_id: { type: [string, 'null'] }
+        details: { type: object }
+        ip: { type: [string, 'null'] }
+        user_agent: { type: [string, 'null'] }
+        created_at: { type: integer }

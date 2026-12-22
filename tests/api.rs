@@ -1,7 +1,9 @@
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 
-use pronet_server::{bootstrap_admin, build_app, connect_db, now, Config};
+use pronet_server::{
+    bootstrap_admin, bootstrap_admin_with_role, build_app, connect_db, now, Config, SqlitePool,
+};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -10,6 +12,10 @@ async fn test_app() -> axum::Router {
 }
 
 async fn test_app_with(config: Config) -> axum::Router {
+    test_app_with_pool(config).await.0
+}
+
+async fn test_app_with_pool(config: Config) -> (axum::Router, SqlitePool) {
     // Real SQLite database in a temp file (not a mock), unique per test.
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -22,7 +28,8 @@ async fn test_app_with(config: Config) -> axum::Router {
     bootstrap_admin(&pool, "admin", "test-password-123")
         .await
         .unwrap();
-    build_app(pool, config)
+    let app = build_app(pool.clone(), config);
+    (app, pool)
 }
 
 async fn call(
@@ -193,6 +200,8 @@ async fn health_ok() {
     let (status, v, _) = call(&app, "GET", "/api/v1/health", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(v["status"], "ok");
+    // Minimal: no version/service/environment fingerprint for public callers.
+    assert_eq!(v.as_object().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -1265,4 +1274,333 @@ async fn admin_stats_counts_states_devices_nodes_and_usage() {
     assert_eq!(v["usage"]["today_bytes"], 0);
     assert_eq!(v["alerts"]["cap_alerts"], 0);
     assert!(v["generated_at"].as_i64().unwrap() > 0);
+}
+
+async fn login_as(app: &axum::Router, username: &str, password: &str) -> (StatusCode, Value) {
+    let (status, v, _) = call(
+        app,
+        "POST",
+        "/api/v1/admin/login",
+        None,
+        Some(json!({ "username": username, "password": password })),
+    )
+    .await;
+    (status, v)
+}
+
+/// Call with a User-Agent and a simulated TCP peer (ConnectInfo), the two
+/// inputs the audit log records.
+#[allow(clippy::too_many_arguments)]
+async fn call_from(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+    ip: &str,
+    user_agent: &str,
+    forwarded_for: Option<&str>,
+) -> (StatusCode, Value) {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::USER_AGENT, user_agent);
+    if let Some(t) = token {
+        req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+    }
+    if let Some(xff) = forwarded_for {
+        req = req.header("x-forwarded-for", xff);
+    }
+    let body = match body {
+        Some(v) => {
+            req = req.header(header::CONTENT_TYPE, "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let mut req = req.body(body).unwrap();
+    let addr: std::net::SocketAddr = format!("{ip}:43210").parse().unwrap();
+    req.extensions_mut()
+        .insert(axum::extract::ConnectInfo(addr));
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn rbac_viewer_read_only_support_no_secrets() {
+    let (app, pool) = test_app_with_pool(Config::default()).await;
+    bootstrap_admin_with_role(&pool, "support1", "support-password-1", "support")
+        .await
+        .unwrap();
+    bootstrap_admin_with_role(&pool, "viewer1", "viewer-password-1", "viewer")
+        .await
+        .unwrap();
+    assert!(bootstrap_admin_with_role(&pool, "x", "y", "superuser")
+        .await
+        .is_err());
+    let admin = admin_token(&app).await;
+    add_config(&app, &admin).await;
+    let (user_id, _token) = register(&app).await;
+
+    let (status, v) = login_as(&app, "viewer1", "viewer-password-1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["role"], "viewer");
+    let viewer = v["admin_token"].as_str().unwrap().to_string();
+    // Viewer: operational reads yes...
+    for uri in [
+        "/api/v1/admin/users",
+        "/api/v1/admin/stats",
+        "/api/v1/admin/nodes",
+        "/api/v1/admin/usage",
+    ] {
+        let (status, _, _) = call(&app, "GET", uri, Some(&viewer), None).await;
+        assert_eq!(status, StatusCode::OK, "viewer GET {uri}");
+    }
+    // ...secrets and mutations no.
+    for (method, uri, body) in [
+        ("GET", "/api/v1/admin/configs", None),
+        ("GET", "/api/v1/admin/audit-log", None),
+        (
+            "POST",
+            &format!("/api/v1/admin/users/{user_id}/renew"),
+            Some(json!({ "days": 30 })),
+        ),
+        ("POST", "/api/v1/admin/nodes", Some(json!({ "name": "n1" }))),
+    ] {
+        let (status, v, _) = call(&app, method, uri, Some(&viewer), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "viewer {method} {uri}");
+        assert_eq!(v["error"]["code"], "forbidden_role");
+    }
+
+    let (status, v) = login_as(&app, "support1", "support-password-1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["role"], "support");
+    let support = v["admin_token"].as_str().unwrap().to_string();
+    // Support: user operations yes...
+    let (status, _, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{user_id}/renew"),
+        Some(&support),
+        Some(json!({ "days": 30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // ...share links, node keys and the audit log no.
+    for (method, uri, body) in [
+        ("GET", "/api/v1/admin/configs", None),
+        ("GET", "/api/v1/admin/audit-log", None),
+        ("POST", "/api/v1/admin/nodes", Some(json!({ "name": "n1" }))),
+        (
+            "POST",
+            "/api/v1/admin/configs",
+            Some(json!({
+                "name": "x", "protocol": "vless",
+                "share_link": "vless://00000000-0000-0000-0000-000000000000@example.com:443#x"
+            })),
+        ),
+    ] {
+        let (status, _, _) = call(&app, method, uri, Some(&support), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "support {method} {uri}");
+    }
+    // Admin still does everything.
+    let (status, _, _) = call(&app, "GET", "/api/v1/admin/configs", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = call(&app, "GET", "/api/v1/admin/audit-log", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn audit_log_records_ip_user_agent_and_failed_login() {
+    let app = test_app().await;
+    // Failed login from a known peer, with a spoofed X-Forwarded-For that
+    // must be ignored while trust_proxy_headers is off (the default).
+    let (status, _) = call_from(
+        &app,
+        "POST",
+        "/api/v1/admin/login",
+        None,
+        Some(json!({ "username": "admin", "password": "wrong" })),
+        "203.0.113.7",
+        "AttackerScanner/1.0",
+        Some("198.51.100.99"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let admin = admin_token(&app).await;
+    let (status, _) = call_from(
+        &app,
+        "POST",
+        "/api/v1/admin/configs",
+        Some(&admin),
+        Some(json!({
+            "name": "DE 1", "protocol": "vless",
+            "share_link": "vless://00000000-0000-0000-0000-000000000000@example.com:443#DE"
+        })),
+        "192.0.2.10",
+        "ProNetPanel/1.0",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, v, _) = call(&app, "GET", "/api/v1/admin/audit-log", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let entries = v["entries"].as_array().unwrap();
+    let failed = entries
+        .iter()
+        .find(|e| e["action"] == "admin_login_failed")
+        .expect("failed login audit row");
+    assert_eq!(failed["ip"], "203.0.113.7");
+    assert_eq!(failed["user_agent"], "AttackerScanner/1.0");
+    let created = entries
+        .iter()
+        .find(|e| e["action"] == "config_created")
+        .expect("config_created audit row");
+    assert_eq!(created["ip"], "192.0.2.10");
+    assert_eq!(created["user_agent"], "ProNetPanel/1.0");
+}
+
+#[tokio::test]
+async fn audit_ip_uses_forwarded_for_only_when_proxy_trusted() {
+    let config = Config {
+        trust_proxy_headers: true,
+        ..Config::default()
+    };
+    let app = test_app_with(config).await;
+    let (status, _) = call_from(
+        &app,
+        "POST",
+        "/api/v1/admin/login",
+        None,
+        Some(json!({ "username": "admin", "password": "wrong" })),
+        "10.0.0.1",
+        "Browser/1.0",
+        Some("203.0.113.55, 10.0.0.1"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let admin = admin_token(&app).await;
+    let (_, v, _) = call(&app, "GET", "/api/v1/admin/audit-log", Some(&admin), None).await;
+    let failed = v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "admin_login_failed")
+        .unwrap()
+        .clone();
+    assert_eq!(failed["ip"], "203.0.113.55");
+}
+
+#[tokio::test]
+async fn clock_skew_within_tolerance_ok_beyond_flagged_and_clamped() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (user_id, token) = register(&app).await;
+    let (node_id, key) = create_node(&app, &admin, "skew-node").await;
+    let report = |seq: i64, cumulative: i64, period_end: i64| {
+        json!({
+            "report_id": format!("skew-{seq}"),
+            "user_id": user_id,
+            "counter_epoch": 1,
+            "counter_sequence": seq,
+            "cumulative_uplink_bytes": 0,
+            "cumulative_downlink_bytes": cumulative,
+            "period_end": period_end
+        })
+    };
+    // 60 s ahead: inside the 300 s tolerance, not flagged.
+    let (status, v) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/usage"),
+        Some(&key),
+        Some(report(1, 100, now() + 60)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["clock_skew_exceeded"], false);
+    assert!(v["clock_skew_seconds"].as_i64().unwrap() > 0);
+    assert!(v["server_time"].as_i64().unwrap() > 0);
+    // 1 h ahead: flagged as a broken clock, but still accepted and booked
+    // to today (clamped), never into a future day.
+    let (status, v) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/usage"),
+        Some(&key),
+        Some(report(2, 300, now() + 3600)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["clock_skew_exceeded"], true);
+    assert_eq!(used_today(&app, &token).await, 300);
+}
+
+#[tokio::test]
+async fn node_health_score_unknown_then_healthy_after_heartbeat() {
+    let app = test_app().await;
+    let admin = admin_token(&app).await;
+    let (node_id, key) = create_node(&app, &admin, "health-node").await;
+    // Never seen: score is null/unknown, not 0.
+    let (status, v, _) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/nodes/{node_id}/health"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(v["health_score"].is_null());
+    assert_eq!(v["health_status"], "unknown");
+    let (status, _, _) = call(
+        &app,
+        "GET",
+        "/api/v1/admin/nodes/node_nope/health",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // After a heartbeat the node scores as healthy in both the endpoint
+    // and the list.
+    let (status, _) = node_call(
+        &app,
+        "POST",
+        &format!("/api/v1/nodes/{node_id}/heartbeat"),
+        Some(&key),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, v, _) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/admin/nodes/{node_id}/health"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert!(v["health_score"].as_i64().unwrap() >= 80, "{v}");
+    assert_eq!(v["health_status"], "healthy");
+    let (_, v, _) = call(&app, "GET", "/api/v1/admin/nodes", Some(&admin), None).await;
+    assert_eq!(v["nodes"][0]["health_status"], "healthy");
+}
+
+#[tokio::test]
+async fn openapi_yaml_is_served() {
+    let app = test_app().await;
+    let (status, _, text) = call(&app, "GET", "/api/v1/openapi.yaml", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("openapi: 3.1.0"));
+    assert!(text.contains("/admin/audit-log:"));
+    assert!(text.contains("/nodes/{id}/usage:"));
 }
